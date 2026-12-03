@@ -2,6 +2,7 @@ package com.novcloud.echo
 
 import com.novcloud.echo.data.Song
 import com.novcloud.echo.data.db.PlayEvent
+import com.novcloud.echo.data.db.PlayEvents
 import com.novcloud.echo.playback.PlayTracker
 import com.novcloud.echo.playback.TrackInfo
 import org.junit.Assert.assertEquals
@@ -22,7 +23,10 @@ class PlayTrackerTest {
     )
 
     /** What the play_event table holds: the last write of each session. */
-    private val rows get() = writes.groupBy { it.first }.values.map { it.last().second }
+    private val allRows get() = writes.groupBy { it.first }.values.map { it.last().second }
+
+    /** The listens history and stats see (quick skips left out). */
+    private val rows get() = allRows.filter { it.listenedMs >= PlayTracker.MIN_LISTEN_MS }
 
     private fun track(id: Long, durationMs: Long = 200_000) =
         TrackInfo(id, "Item $id", "Player Artist", "Player Album", 7, "", durationMs)
@@ -139,7 +143,12 @@ class PlayTrackerTest {
         advance(9_999)
         tracker.onPlaying(false)
         tracker.flush()
-        assertTrue(writes.isEmpty())
+        assertTrue(rows.isEmpty())
+        // The first was skipped while it played: kept as a quick skip. The second was paused and stopped: nothing.
+        val skip = allRows.single()
+        assertEquals(1L, skip.songId)
+        assertEquals(9_000L, skip.listenedMs)
+        assertEquals(PlayEvents.END_SKIPPED, skip.ending)
     }
 
     @Test fun unknownSongIsRecordedFromPlayerMetadata() {
@@ -191,5 +200,36 @@ class PlayTrackerTest {
         advance(60_000)
         tracker.flush()
         assertEquals(2, writes.size)
+    }
+
+    @Test fun skipsAndHowEachListenStartedAreRecorded() {
+        tracker.onTrack(track(1), playing = true)
+        advance(200_000)
+        tracker.onCompleted(track(2), playing = true)
+        advance(4_000)
+        tracker.onTrack(track(3), playing = true)
+        advance(500)
+        tracker.onTrack(track(4), playing = true)
+        advance(60_000)
+        tracker.onPlaying(false)
+        advance(5_000)
+        tracker.onTrack(track(5), playing = false)
+        tracker.onPlaying(true)
+        advance(20_000)
+        tracker.onTrack(track(6), playing = true, cause = PlayTracker.Cause.System)
+        advance(30_000)
+        tracker.flush()
+        val byId = allRows.associateBy { it.songId }
+        assertEquals(setOf(1L, 2L, 4L, 5L, 6L), byId.keys)
+        assertEquals(PlayEvents.END_THROUGH, byId.getValue(1).ending)
+        assertEquals(PlayEvents.END_SKIPPED, byId.getValue(2).ending)
+        assertEquals(4_000L, byId.getValue(2).listenedMs)
+        assertEquals(PlayEvents.ORIGIN_AUTO, byId.getValue(2).origin)
+        assertEquals(PlayEvents.ORIGIN_USER, byId.getValue(4).origin)
+        assertEquals(PlayEvents.END_STOPPED, byId.getValue(4).ending)
+        assertEquals(PlayEvents.END_ERROR, byId.getValue(5).ending)
+        assertEquals(PlayEvents.ORIGIN_AUTO, byId.getValue(6).origin)
+        assertEquals(PlayEvents.END_STOPPED, byId.getValue(6).ending)
+        assertEquals(listOf(1L, 4L, 5L, 6L), rows.map { it.songId })
     }
 }

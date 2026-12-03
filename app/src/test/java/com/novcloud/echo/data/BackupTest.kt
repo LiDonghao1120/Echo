@@ -32,7 +32,7 @@ class BackupTest {
         appVersion = "0.7.0",
         favorites = listOf(Favorite(k1, 10), Favorite(k2, 20)),
         playlists = listOf(BackupPlaylist("夜路", 5, listOf(BackupEntry(k2, 0, 6), BackupEntry(k1, 1, 7)))),
-        events = listOf(event(k1, 1000), event(k2, 2000, "白鸟")),
+        events = listOf(event(k1, 1000), event(k2, 2000, "白鸟").copy(listenedMs = 4_000, completed = false, origin = 2, ending = 2)),
         refs = listOf(SongRef(k1, "Glasshouse", "Ivy Calder", "Paper Satellites", 201_000, 9), SongRef(k2, "白鸟", "温屿", "北岸", 233_000, 9)),
         aliases = listOf(SongAlias("id:42", k1)),
         settings = BackupSettings("Dark", 15, "artist", false, setOf("/storage/emulated/0/Music"), setOf("/storage/emulated/0/Ringtones"), setOf("content://tree/1"), "content://tree/2", lyricsByWord = false, coverStyle = "Film"),

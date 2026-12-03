@@ -38,13 +38,27 @@
     <string name="recently_added">Recently added</string>
     <string name="date_home">EEEE, MMMM d</string>
     <string name="mix_daily">Daily Mix</string>
-    <string name="mix_rediscover">Rediscover</string>
+    <string name="mix_rediscover">Old Favorites</string>
     <string name="mix_rediscover_sub">Been a while</string>
-    <string name="mix_fresh">New to You</string>
+    <string name="mix_fresh">Just Added</string>
     <string name="mix_fresh_sub">Never played</string>
     <string name="mix_genre_sub">Essentials</string>
     <string name="mix_artist_sub">Radio</string>
     <string name="mix_moment_sub">This time of day</string>
+    <string name="mix_liked">Liked Mix</string>
+    <string name="mix_liked_sub">Liked</string>
+    <string name="mix_song_sub">Song radio</string>
+    <string name="reason_artist_plays">Because you play %1$s a lot</string>
+    <string name="reason_artist_plays_with">Because you play %1$s, with %2$s</string>
+    <string name="reason_artist_plays_with2">Because you play %1$s, with %2$s and %3$s</string>
+    <string name="reason_artist_library">You have the most songs by %1$s</string>
+    <string name="reason_song_radio">Picks up where you left off</string>
+    <string name="reason_rediscover">You played these a lot, then not for a month</string>
+    <string name="reason_moment">What you usually play around now</string>
+    <string name="reason_fresh_taste">Unplayed, closest to your taste first</string>
+    <string name="reason_fresh_newest">Your newest songs, not played yet</string>
+    <string name="reason_genre_plays">Your favorites in %1$s</string>
+    <string name="reason_genre_library">The biggest genre in your library</string>
     <string name="songs">Songs</string>
     <string name="albums">Albums</string>
     <string name="artists">Artists</string>
@@ -271,6 +285,14 @@
     <string name="diag_off">off</string>
     <string name="duration_hours_minutes">%1$s hr %2$s min</string>
     <string name="duration_minutes">%1$s min</string>
+    <plurals name="reason_liked">
+        <item quantity="one">From your %1$s liked song</item>
+        <item quantity="other">From your %1$s liked songs</item>
+    </plurals>
+    <plurals name="reason_liked_plus">
+        <item quantity="one">Your %1$s liked song, plus a few like it</item>
+        <item quantity="other">Your %1$s liked songs, plus a few like them</item>
+    </plurals>
     <plurals name="songs_short">
         <item quantity="one">%1$s song</item>
         <item quantity="other">%1$s songs</item>

@@ -32,7 +32,33 @@ data class PlayEvent(
     val songDurationMs: Long,
     val completed: Boolean,
     @ColumnInfo(defaultValue = "") val songKey: String = "",
+    /** How this song became the current one: [PlayEvents.ORIGIN_AUTO], [PlayEvents.ORIGIN_USER] or unknown (0, rows before v0.14). */
+    @ColumnInfo(defaultValue = "0") val origin: Int = 0,
+    /** How the listen ended ([PlayEvents.END_THROUGH] … [PlayEvents.END_ERROR]); 0 while it is open, or for rows before v0.14. */
+    @ColumnInfo(defaultValue = "0") val ending: Int = 0,
 )
+
+/** Values of [PlayEvent.origin] and [PlayEvent.ending]. Rows shorter than [MIN_LISTEN_MS] are quick skips, kept only for recommendations. */
+object PlayEvents {
+    const val ORIGIN_UNKNOWN = 0
+    const val ORIGIN_AUTO = 1
+    const val ORIGIN_USER = 2
+
+    const val END_OPEN = 0
+    /** Played to the end (auto advance, repeat, the queue ran out). */
+    const val END_THROUGH = 1
+    /** The user moved on while it was playing (next, previous, picked another song or a new queue). */
+    const val END_SKIPPED = 2
+    /** Stopped while paused, or the player went away. */
+    const val END_STOPPED = 3
+    /** The player skipped it after an error or a stall. */
+    const val END_ERROR = 4
+
+    const val MIN_LISTEN_MS = 10_000L
+
+    /** A listen that counts in history and stats (quick skips do not). */
+    val PlayEvent.isListen: Boolean get() = listenedMs >= MIN_LISTEN_MS
+}
 
 @Entity(tableName = "playlist")
 data class Playlist(
@@ -409,7 +435,7 @@ interface ArtAssetDao {
         PlayEvent::class, Playlist::class, PlaylistEntry::class, Favorite::class, ArtistImage::class, ArtistLogo::class, SongRef::class,
         SongAlias::class, LyricOverride::class, ArtAsset::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class EchoDatabase : RoomDatabase() {
@@ -503,8 +529,16 @@ abstract class EchoDatabase : RoomDatabase() {
             }
         }
 
+        /** v0.14.0: how each listen started and ended, for skip-aware recommendations (old rows stay 0 = unknown). */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `play_event` ADD COLUMN `origin` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `play_event` ADD COLUMN `ending` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun create(context: Context, name: String = "echo.db") =
             Room.databaseBuilder(context, EchoDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
     }
 }

@@ -103,7 +103,11 @@ fun SongListScreen(source: ListSource) {
     val playlist by playlistFlow.collectAsState(initial = null)
     val playlistIds by idsFlow.collectAsState(initial = emptyList())
 
-    val mixNow = (source as? ListSource.MixSrc)?.let { home.mix(it.id) }
+    // A mix can leave the home page while its list is open (the song radio follows what is playing): keep showing the last one.
+    val mixFound = (source as? ListSource.MixSrc)?.let { home.mix(it.id) }
+    var mixHeld by remember(source) { mutableStateOf(mixFound) }
+    androidx.compose.runtime.LaunchedEffect(mixFound) { if (mixFound != null) mixHeld = mixFound }
+    val mixNow = mixFound ?: mixHeld
     val mixName = mixNow?.let { com.novcloud.echo.ui.home.mixTitle(it) }.orEmpty()
     val mixEyebrow = mixNow?.let { com.novcloud.echo.ui.home.mixSubtitle(it) }.orEmpty()
     val playlistLabel = stringResource(R.string.playlist)

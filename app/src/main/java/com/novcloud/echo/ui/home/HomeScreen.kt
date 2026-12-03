@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -69,6 +70,7 @@ import com.novcloud.echo.data.displayAlbum
 import com.novcloud.echo.data.displayArtist
 import com.novcloud.echo.domain.Mix
 import com.novcloud.echo.domain.MixKind
+import com.novcloud.echo.domain.ReasonKind
 import com.novcloud.echo.ui.components.ArtistAvatar
 import com.novcloud.echo.ui.components.ArtistCard
 import com.novcloud.echo.ui.components.Artwork
@@ -216,6 +218,8 @@ fun mixTitle(mix: Mix): String = when (mix.kind) {
     MixKind.Rediscover -> stringResource(R.string.mix_rediscover)
     MixKind.Fresh -> stringResource(R.string.mix_fresh)
     MixKind.Moment -> stringArrayResource(R.array.mix_moments)[mix.slot]
+    MixKind.Favorites -> stringResource(R.string.mix_liked)
+    MixKind.Song -> mix.title
     else -> displayArtist(mix.title)
 }
 
@@ -226,7 +230,34 @@ fun mixSubtitle(mix: Mix): String = when (mix.kind) {
     MixKind.Rediscover -> stringResource(R.string.mix_rediscover_sub)
     MixKind.Moment -> stringResource(R.string.mix_moment_sub)
     MixKind.Fresh -> stringResource(R.string.mix_fresh_sub)
+    MixKind.Favorites -> stringResource(R.string.mix_liked_sub)
+    MixKind.Song -> stringResource(R.string.mix_song_sub)
     else -> ""
+}
+
+/** The card's "why": one plain line built from what the recommender used (an artist, a song, the user's likes…). */
+@Composable
+fun mixReason(mix: Mix): String {
+    val r = mix.reason ?: return ""
+    val names = r.names.map { displayArtist(it) }
+    val res = LocalContext.current.resources
+    return when (r.kind) {
+        ReasonKind.ArtistPlays -> when (names.size) {
+            0, 1 -> stringResource(R.string.reason_artist_plays, names.firstOrNull().orEmpty())
+            2 -> stringResource(R.string.reason_artist_plays_with, names[0], names[1])
+            else -> stringResource(R.string.reason_artist_plays_with2, names[0], names[1], names[2])
+        }
+        ReasonKind.ArtistLibrary -> stringResource(R.string.reason_artist_library, names.firstOrNull().orEmpty())
+        ReasonKind.SongRadio -> stringResource(R.string.reason_song_radio)
+        ReasonKind.Liked -> res.getQuantityString(R.plurals.reason_liked, r.count, r.count.toString())
+        ReasonKind.LikedPlus -> res.getQuantityString(R.plurals.reason_liked_plus, r.count, r.count.toString())
+        ReasonKind.Rediscover -> stringResource(R.string.reason_rediscover)
+        ReasonKind.Moment -> stringResource(R.string.reason_moment)
+        ReasonKind.FreshTaste -> stringResource(R.string.reason_fresh_taste)
+        ReasonKind.FreshNewest -> stringResource(R.string.reason_fresh_newest)
+        ReasonKind.GenrePlays -> stringResource(R.string.reason_genre_plays, r.names.firstOrNull().orEmpty())
+        ReasonKind.GenreLibrary -> stringResource(R.string.reason_genre_library)
+    }
 }
 
 @Composable
@@ -295,6 +326,16 @@ private fun MixCard(mix: Mix) {
             Eyebrow(mixSubtitle(mix), color = tone)
             Spacer(Modifier.height(2.dp))
             Text(mixTitle(mix), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val reason = mixReason(mix)
+            if (reason.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    reason,
+                    Modifier.testTag("mix_reason"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = p.muted, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

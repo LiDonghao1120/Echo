@@ -17,6 +17,7 @@ import com.novcloud.echo.diag.DiagLog
 import com.novcloud.echo.domain.DailyPin
 import com.novcloud.echo.domain.HomeData
 import com.novcloud.echo.domain.Recommender
+import com.novcloud.echo.data.db.PlayEvents.isListen
 import com.novcloud.echo.playback.PlayerConnection
 import java.io.File
 import java.time.LocalDate
@@ -56,23 +57,40 @@ class AppContainer(app: Application) {
         prefs.coverStyle.stateIn(appScope, SharingStarted.Eagerly, com.novcloud.echo.data.CoverStyle.Classic)
     val audioFx = com.novcloud.echo.playback.audio.AudioFx(app, prefs::audioFx, prefs::setAudioFx, appScope)
 
+    /** Every row, quick skips included (recommendations read skips); [allEvents] is the listening history. */
     private val events = db.events().since(0).shareIn(appScope, SharingStarted.Eagerly, replay = 1)
-    val allEvents = events.stateIn(appScope, SharingStarted.Eagerly, emptyList())
+    val allEvents = events.map { all -> if (all.all { it.isListen }) all else all.filter { it.isListen } }
+        .stateIn(appScope, SharingStarted.Eagerly, emptyList())
 
     private val today = MutableStateFlow(LocalDate.now())
     private val dailyPin = DailyPin(File(app.filesDir, "daily_pin"))
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    val home: StateFlow<HomeData> = combine(library.library, merge(events.take(1), events.drop(1).debounce(800)), today) { lib, ev, _ -> lib to ev }
-        .mapNotNull { (lib, ev) ->
+    val home: StateFlow<HomeData> = combine(
+        // Room's own flow, not a StateFlow with an empty start, so the first daily mix of the day already sees likes.
+        library.library, merge(events.take(1), events.drop(1).debounce(800)), today, db.favorites().keys().distinctUntilChanged(),
+    ) { lib, ev, _, keys -> Triple(lib, ev, keys.mapNotNull { lib.songByKey[it]?.id }) }
+        .mapNotNull { (lib, ev, fav) ->
             DiagLog.guard("recommendations (${lib.songs.size} songs, ${ev.size} plays)") {
-                val data = Recommender.build(lib, ev, pinned = dailyPin.read(LocalDate.now()))
+                val data = Recommender.build(lib, ev, pinned = dailyPin.read(LocalDate.now()), favorites = fav)
                 if (lib.songs.isNotEmpty()) data.daily?.let { dailyPin.write(data.day, it.songs) }
+                logRecommendations(data)
                 data
             }
         }
         .flowOn(Dispatchers.Default)
         .stateIn(appScope, SharingStarted.Eagerly, HomeData())
+
+    private var lastRecLog = ""
+
+    /** One EchoRec line whenever the day, the daily mix or the set of mixes (and their seeds) changes, not on every checkpoint. */
+    private fun logRecommendations(data: HomeData) {
+        if (!data.ready || data.diag.isEmpty()) return
+        val key = data.day.toString() + "|" + data.daily?.songs?.firstOrNull()?.id + "|" + data.mixes.joinToString(",") { it.id }
+        if (key == lastRecLog) return
+        lastRecLog = key
+        DiagLog.i("EchoRec", data.diag)
+    }
 
     /** Home has content to show: the library (saved or scanned) and its recommendations are both in. */
     fun homeReady(): Boolean = library.library.value.loaded && home.value.ready

@@ -373,6 +373,26 @@ class ScreenshotTest : ScreenshotBase() {
     @Test fun home_dark_tall() = app("home_dark_tall", tall = 1900)
     @Test fun home_light() = app("home_light", dark = false)
 
+    /** v0.14: Made for You with the reason line on every card (likes seeded, so the Liked mix is there too). */
+    @Test fun home_for_you_dark() = app(
+        "home_for_you_dark", tall = 1250,
+        seedMore = {
+            val c = Samples.app(ctx)
+            kotlinx.coroutines.runBlocking {
+                Samples.library.songs.filter { it.artist == "Ivy Calder" || it.artist == "温屿" }.take(9).forEachIndexed { i, s ->
+                    c.db.favorites().add(com.novcloud.echo.data.db.Favorite(s.key, 1_000L + i))
+                }
+            }
+        },
+        before = {
+            val c = Samples.app(ctx)
+            val deadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < deadline && c.home.value.mixes.none { it.kind == com.novcloud.echo.domain.MixKind.Favorites }) Thread.sleep(100)
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        },
+    )
+
     @Test fun artist_ivy_dark() = app("artist_ivy_dark", route = "artist/Ivy%20Calder")
     @Test fun artist_kira_dark() = app("artist_kira_dark", route = "artist/Kira%20Nox")
     @Test fun artist_velvet_light() = app("artist_velvet_light", dark = false, route = "artist/The%20Velvet%20Static")

@@ -38,13 +38,27 @@
     <string name="recently_added">最近添加</string>
     <string name="date_home">M月d日 · EEE</string>
     <string name="mix_daily">每日推荐</string>
-    <string name="mix_rediscover">重温</string>
+    <string name="mix_rediscover">久违的心头好</string>
     <string name="mix_rediscover_sub">好久没听</string>
-    <string name="mix_fresh">新发现</string>
+    <string name="mix_fresh">新加入</string>
     <string name="mix_fresh_sub">还没听过</string>
     <string name="mix_genre_sub">精选</string>
     <string name="mix_artist_sub">电台</string>
     <string name="mix_moment_sub">此刻常听</string>
+    <string name="mix_liked">红心精选</string>
+    <string name="mix_liked_sub">红心</string>
+    <string name="mix_song_sub">单曲电台</string>
+    <string name="reason_artist_plays">因为你常听 %1$s</string>
+    <string name="reason_artist_plays_with">因为你常听 %1$s，还有 %2$s</string>
+    <string name="reason_artist_plays_with2">因为你常听 %1$s，还有 %2$s、%3$s</string>
+    <string name="reason_artist_library">曲库里 %1$s 的歌最多</string>
+    <string name="reason_song_radio">接着刚才听的</string>
+    <string name="reason_rediscover">以前常听，一个多月没放了</string>
+    <string name="reason_moment">这个钟点你常听的</string>
+    <string name="reason_fresh_taste">还没听过，贴近你口味的在前</string>
+    <string name="reason_fresh_newest">最新加入、还没听过</string>
+    <string name="reason_genre_plays">%1$s 里你最爱听的</string>
+    <string name="reason_genre_library">曲库里最多的流派</string>
     <string name="songs">歌曲</string>
     <string name="albums">专辑</string>
     <string name="artists">歌手</string>
@@ -281,6 +295,12 @@
     <string name="megabytes" translatable="false">%1$.1f MB</string>
     <string name="date_range" translatable="false">%1$s — %2$s</string>
     <string name="stats_number_one" translatable="false">No.1</string>
+    <plurals name="reason_liked">
+        <item quantity="other">从你喜欢的 %1$s 首里挑</item>
+    </plurals>
+    <plurals name="reason_liked_plus">
+        <item quantity="other">你喜欢的 %1$s 首，配几首相近的</item>
+    </plurals>
     <plurals name="songs_short">
         <item quantity="other">%1$s 首</item>
     </plurals>

@@ -117,6 +117,16 @@ class ComparatorContractTest {
         }
     }
 
+    /** v0.14 recommender: every ranking (Scored by score, then song id) and the event timeline order. */
+    @Test fun recommenderScores() = check("byScore", byScore) { r ->
+        Scored(r.nextInt(0, 5), r.nextLong(0, 6), when (r.nextInt(7)) { 0 -> Double.NaN; 1 -> -0.0; 2 -> 0.0; 3 -> Double.MAX_VALUE / 4; else -> r.nextInt(4) / 4.0 })
+    }
+
+    @Test fun recommenderEventOrder() = check("Listening.EVENT_ORDER", Listening.EVENT_ORDER) { r ->
+        PlayEvent(id = r.nextLong(0, 3), songId = r.nextLong(1, 4), title = "", artist = r.name(), album = "", albumId = 1, genre = "",
+            startedAt = r.nextLong(0, 4) * 1000, listenedMs = 1000, songDurationMs = 1000, completed = r.nextBoolean())
+    }
+
     @Test fun mostCommonIgnoresOrder() {
         repeat(200) { seed ->
             val r = Random(seed)

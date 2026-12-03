@@ -37,8 +37,9 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 ## Features
 
 ### Mixes from your own library
-- **Daily Mix**: 30 tracks picked each day from your listening history, weighted towards the artists, genres and albums you keep coming back to. At most three songs per artist and two per album. It stays the same all day and changes the next morning.
-- Home also builds **genre Essentials**, **artist Radio**, **Rediscover** (songs you've played at least three times but not in the last 30 days), a **time-of-day mix** (what you usually play at this hour) and **New to You** (songs you've never played).
+- **Daily Mix**: 30 songs a day in four parts: songs you love or have liked but haven't heard for two days, songs close to what you've played this week, old favourites gone quiet for a month, and a few unplayed songs that fit your taste. At most three songs per artist and two per album, with similar songs placed next to each other. It stays the same all day and changes the next morning, always led by what you like rather than chance.
+- **What counts**: playing a song through, coming back to it and picking it yourself all count for it; skipping it within seconds counts against it, and songs you keep skipping are left out for a while. Liked songs count most. "Played together" comes from your own sessions (songs you play one after another). It is all worked out on the phone, offline.
+- **Made for You** says on every card why it's there: artist radio ("Because you play X a lot": that artist's songs you like best, then artists you play alongside them), song radio ("Picks up where you left off"), Liked Mix, Old Favorites, a time-of-day mix, Just Added (unplayed songs ranked by your taste) and genre mixes only when the genre tag means something. Mixes that would repeat each other are dropped.
 - Recently played, most played, top artists and recently added, all at a glance.
 
 ### Artist pages, your way

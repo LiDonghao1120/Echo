@@ -208,7 +208,7 @@ object BackupCodec {
 
     private fun event(e: PlayEvent) = JSONArray()
         .put(e.songKey).put(e.songId).put(e.title).put(e.artist).put(e.album).put(e.albumId).put(e.genre)
-        .put(e.startedAt).put(e.listenedMs).put(e.songDurationMs).put(e.completed)
+        .put(e.startedAt).put(e.listenedMs).put(e.songDurationMs).put(e.completed).put(e.origin).put(e.ending)
 
     private fun parse(m: JSONObject, d: JSONObject, ev: JSONArray): BackupData {
         fun JSONObject.strOrNull(k: String) = if (has(k) && !isNull(k)) getString(k) else null
@@ -232,6 +232,7 @@ object BackupCodec {
                         songKey = a.getString(0), songId = a.getLong(1), title = a.getString(2), artist = a.getString(3), album = a.getString(4),
                         albumId = a.getLong(5), genre = a.getString(6), startedAt = a.getLong(7), listenedMs = a.getLong(8),
                         songDurationMs = a.getLong(9), completed = a.getBoolean(10),
+                        origin = a.optInt(11), ending = a.optInt(12),
                     )
                 }.getOrNull()
             },

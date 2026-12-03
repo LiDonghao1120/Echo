@@ -224,4 +224,26 @@ class MigrationTest {
         assertEquals("MARÍA VELL", db.events().all().single().artist)
         db.close()
     }
+
+    @Test
+    fun v6ToV7KeepsListensAndMarksHowTheyEndedAsUnknown() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.deleteDatabase("migrate7.db")
+        val file = context.getDatabasePath("migrate7.db").apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            schema(6).forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO play_event (songId,title,artist,album,albumId,genre,startedAt,listenedMs,songDurationMs,completed,songKey) VALUES (1,'Tide','Ivy Calder','Lumen',1,'Pop',5,120000,200000,0,'p:a')")
+            db.version = 6
+        }
+        val db = EchoDatabase.create(context, "migrate7.db")
+        val old = db.events().all().single()
+        assertEquals(120_000L, old.listenedMs)
+        assertEquals(0, old.origin)
+        assertEquals(0, old.ending)
+        db.events().insert(old.copy(id = 0, startedAt = 9, listenedMs = 3_000, origin = com.novcloud.echo.data.db.PlayEvents.ORIGIN_AUTO, ending = com.novcloud.echo.data.db.PlayEvents.END_SKIPPED))
+        val skip = db.events().all().last()
+        assertEquals(com.novcloud.echo.data.db.PlayEvents.END_SKIPPED, skip.ending)
+        assertEquals(com.novcloud.echo.data.db.PlayEvents.ORIGIN_AUTO, skip.origin)
+        db.close()
+    }
 }

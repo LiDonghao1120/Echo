@@ -47,6 +47,8 @@ class PlaybackService : MediaSessionService() {
     private lateinit var tracker: PlayTracker
     private var restored = false
     private val watchdog = PlaybackWatchdog()
+    /** Set while the service itself skips an item it cannot play, so the listen is not taken for the user's skip. */
+    private var systemSkip = false
     private val sleep = SleepTimer(SystemClock::elapsedRealtime, System::currentTimeMillis)
     private var sleepJob: kotlinx.coroutines.Job? = null
 
@@ -90,7 +92,7 @@ class PlaybackService : MediaSessionService() {
                 val track = mediaItem?.trackInfo()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
                     tracker.onCompleted(track, player.isPlaying)
-                else tracker.onTrack(track, player.isPlaying)
+                else tracker.onTrack(track, player.isPlaying, if (systemSkip) PlayTracker.Cause.System else PlayTracker.Cause.User)
                 saveQueue()
                 syncWidget(trackChanged = true)
             }
@@ -208,7 +210,8 @@ class PlaybackService : MediaSessionService() {
                 player.prepare()
             }
             PlaybackWatchdog.Action.Skip -> {
-                player.seekToNextMediaItem()
+                systemSkip = true
+                try { player.seekToNextMediaItem() } finally { systemSkip = false }
                 player.prepare()
             }
             PlaybackWatchdog.Action.Stop -> {
