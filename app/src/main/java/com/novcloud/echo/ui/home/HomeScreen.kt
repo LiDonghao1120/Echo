@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
@@ -326,16 +327,24 @@ private fun MixCard(mix: Mix) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Eyebrow(mixSubtitle(mix), color = tone)
             Spacer(Modifier.height(2.dp))
-            Text(mixTitle(mix), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Fixed line boxes: a CJK title or reason (fallback font) measures taller than a Latin one, which made neighbouring cards uneven.
+            val density = LocalDensity.current
+            val titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+            Box(Modifier.height(with(density) { titleStyle.lineHeight.toDp() }), contentAlignment = Alignment.CenterStart) {
+                Text(mixTitle(mix), style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val reason = mixReason(mix)
             if (reason.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    reason,
-                    Modifier.testTag("mix_reason"),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                    color = p.muted, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+                val reasonStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp)
+                Box(Modifier.height(with(density) { (reasonStyle.lineHeight * 2).toDp() }), contentAlignment = Alignment.TopStart) {
+                    Text(
+                        reason,
+                        Modifier.testTag("mix_reason"),
+                        style = reasonStyle,
+                        color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
