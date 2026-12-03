@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -328,10 +329,11 @@ private fun MixCard(mix: Mix) {
             Eyebrow(mixSubtitle(mix), color = tone)
             Spacer(Modifier.height(2.dp))
             // Fixed line boxes: a CJK title or reason (fallback font) measures taller than a Latin one, which made neighbouring cards uneven.
+            // The text keeps its own height inside the box (a few dp of overflow lands in the padding).
             val density = LocalDensity.current
             val titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
             Box(Modifier.height(with(density) { titleStyle.lineHeight.toDp() }), contentAlignment = Alignment.CenterStart) {
-                Text(mixTitle(mix), style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(mixTitle(mix), Modifier.wrapContentHeight(unbounded = true), style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val reason = mixReason(mix)
             if (reason.isNotEmpty()) {
@@ -340,7 +342,8 @@ private fun MixCard(mix: Mix) {
                 Box(Modifier.height(with(density) { (reasonStyle.lineHeight * 2).toDp() }), contentAlignment = Alignment.TopStart) {
                     Text(
                         reason,
-                        Modifier.testTag("mix_reason"),
+                        // Unbounded: measured against the 2-line box, a mixed CJK/Latin reason was cut to one line.
+                        Modifier.testTag("mix_reason").wrapContentHeight(Alignment.Top, unbounded = true),
                         style = reasonStyle,
                         color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
