@@ -254,7 +254,10 @@ internal class Mixes(
 
     private fun songs(ids: List<Int>) = ids.map { index.songs[it] }
 
-    private fun pick(pool: List<Scored>, size: Int = Recommender.MIX_SIZE, artistCap: Int = 3, albumCap: Int = 2, first: Int? = null): List<Int> {
+    /** Mix length: 25, but a quarter of a small library (at least 8), so a few dozen songs still give mixes that differ. */
+    private val size = (n / 4).coerceIn(8, Recommender.MIX_SIZE)
+
+    private fun pick(pool: List<Scored>, size: Int = this.size, artistCap: Int = 3, albumCap: Int = 2, first: Int? = null): List<Int> {
         val p = Picker(index, sim, artistCap, albumCap)
         first?.let { p.take(it) }
         p.fill(pool.sortedWith(byScore).take(size * 5), size - p.picked.size)
@@ -342,7 +345,7 @@ internal class Mixes(
             Scored(i, index.ids[i], s + 1.0)
         }
         val ownPick = Picker(index, sim, artistCap = Int.MAX_VALUE, albumCap = 4)
-        ownPick.fill(ownPool.sortedWith(byScore), 12)
+        ownPick.fill(ownPool.sortedWith(byScore), max(4, size * 12 / 25))
         if (ownPick.picked.size < 3) return null
         val likeArtists = sim.artistsLike(artist, m, 5)
         val simPool = ArrayList<Scored>()
@@ -358,7 +361,7 @@ internal class Mixes(
         }
         val simPick = Picker(index, sim, artistCap = 3, albumCap = 2)
         ownPick.picked.forEach { simPick.take(it) }
-        simPick.fill(simPool.sortedWith(byScore).take(80), Recommender.MIX_SIZE - ownPick.picked.size)
+        simPick.fill(simPool.sortedWith(byScore).take(80), size - ownPick.picked.size)
         val all = simPick.picked
         val rel = HashMap<Int, Double>().apply { ownPool.forEach { put(it.i, it.score) }; simPool.forEach { merge(it.i, it.score * 0.8, ::max) } }
         val ordered = flowOrder(index, sim, all) { rel[it] ?: 0.0 }
@@ -378,12 +381,13 @@ internal class Mixes(
             Scored(i, index.ids[i], 0.6 + 0.3 * tanh(m.pos[i] / 3.0) - 0.5 * max(0.0, m.skipRate(i) - 0.15) + 0.2 * rest + 0.1 * unit(daySalt * 17, index.ids[i]))
         }
         val p = Picker(index, sim, artistCap = 3, albumCap = 2)
-        p.fill(pool.sortedWith(byScore), 18)
-        if (p.picked.size < 18) p.fill(pool.sortedWith(byScore), 18 - p.picked.size, capped = false)
+        val likedQuota = max(5, size * 18 / 25)
+        p.fill(pool.sortedWith(byScore), likedQuota)
+        if (p.picked.size < likedQuota) p.fill(pool.sortedWith(byScore), likedQuota - p.picked.size, capped = false)
         val likedCount = p.picked.size
         val near = (0 until n).filter { !m.fav[it] && favNear[it] > 0.1 && ok(it) && m.pref(it) >= 0.0 }
             .map { Scored(it, index.ids[it], favNear[it] * (0.6 + 0.4 * max(0.0, max(m.pref(it), m.fit(it))))) }
-        val added = p.fill(near.sortedWith(byScore).take(60), Recommender.MIX_SIZE - p.picked.size)
+        val added = p.fill(near.sortedWith(byScore).take(60), size - p.picked.size)
         val rel = HashMap<Int, Double>().apply { pool.forEach { put(it.i, it.score) }; near.forEach { put(it.i, it.score * 0.8) } }
         val ordered = flowOrder(index, sim, p.picked) { rel[it] ?: 0.0 }
         val reason = MixReason(if (added > 0) ReasonKind.LikedPlus else ReasonKind.Liked, count = m.favCount)

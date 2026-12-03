@@ -49,8 +49,8 @@
     <string name="mix_liked_sub">Liked</string>
     <string name="mix_song_sub">Song radio</string>
     <string name="reason_artist_plays">Because you play %1$s a lot</string>
-    <string name="reason_artist_plays_with">Because you play %1$s, with %2$s</string>
-    <string name="reason_artist_plays_with2">Because you play %1$s, with %2$s and %3$s</string>
+    <string name="reason_artist_plays_with">Because you play them a lot, plus %1$s</string>
+    <string name="reason_artist_plays_with2">Because you play them a lot, plus %1$s and %2$s</string>
     <string name="reason_artist_library">You have the most songs by %1$s</string>
     <string name="reason_song_radio">Picks up where you left off</string>
     <string name="reason_rediscover">You played these a lot, then not for a month</string>

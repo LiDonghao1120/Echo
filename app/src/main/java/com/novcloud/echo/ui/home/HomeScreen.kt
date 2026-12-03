@@ -244,8 +244,9 @@ fun mixReason(mix: Mix): String {
     return when (r.kind) {
         ReasonKind.ArtistPlays -> when (names.size) {
             0, 1 -> stringResource(R.string.reason_artist_plays, names.firstOrNull().orEmpty())
-            2 -> stringResource(R.string.reason_artist_plays_with, names[0], names[1])
-            else -> stringResource(R.string.reason_artist_plays_with2, names[0], names[1], names[2])
+            // The card's title already names the artist; the line names who comes with them.
+            2 -> stringResource(R.string.reason_artist_plays_with, names[1])
+            else -> stringResource(R.string.reason_artist_plays_with2, names[1], names[2])
         }
         ReasonKind.ArtistLibrary -> stringResource(R.string.reason_artist_library, names.firstOrNull().orEmpty())
         ReasonKind.SongRadio -> stringResource(R.string.reason_song_radio)

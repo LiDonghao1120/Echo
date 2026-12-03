@@ -49,8 +49,8 @@
     <string name="mix_liked_sub">红心</string>
     <string name="mix_song_sub">单曲电台</string>
     <string name="reason_artist_plays">因为你常听 %1$s</string>
-    <string name="reason_artist_plays_with">因为你常听 %1$s，还有 %2$s</string>
-    <string name="reason_artist_plays_with2">因为你常听 %1$s，还有 %2$s、%3$s</string>
+    <string name="reason_artist_plays_with">因为你常听，还有 %1$s</string>
+    <string name="reason_artist_plays_with2">因为你常听，还有 %1$s、%2$s</string>
     <string name="reason_artist_library">曲库里 %1$s 的歌最多</string>
     <string name="reason_song_radio">接着刚才听的</string>
     <string name="reason_rediscover">以前常听，一个多月没放了</string>
