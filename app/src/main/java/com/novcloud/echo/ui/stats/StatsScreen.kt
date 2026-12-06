@@ -33,12 +33,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,27 +106,52 @@ fun StatsScreen() {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val events by container.allEvents.collectAsState()
     val lib by container.library.library.collectAsState()
-    var range by rememberSaveable { mutableStateOf(StatsRange.Week) }
+    val activity = LocalContext.current.findActivity()
+    var range by remember { mutableStateOf(StatsTabSelection.open()) }
+    DisposableEffect(Unit) { onDispose { StatsTabSelection.close(range, activity?.isChangingConfigurations == true) } }
     val minute by produceState(System.currentTimeMillis() / 60_000) {
         while (true) {
             delay(60_000 - System.currentTimeMillis() % 60_000)
             value = System.currentTimeMillis() / 60_000
         }
     }
-    val clock = if (range == StatsRange.Today) minute else 0L
+    // The periods run up to now: the minute moves the current hour/day, the comparison point and the day/week/month/year boundaries.
+    val clock = if (range != StatsRange.All) minute else 0L
     val stats by produceState<Stats?>(null, events, lib, range, clock) {
         value = DiagLog.guard("stats ($range, ${events.size} plays)") { withContext(Dispatchers.Default) { StatsEngine.compute(events, lib, range) } } ?: value
     }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     com.novcloud.echo.ui.components.OnTabReselect("stats") { list.animateScrollToItem(0) }
-    StatsReport(stats, range, nowHour = remember(minute) { java.time.LocalTime.now().hour }, list = list) { range = it }
+    StatsReport(stats, range, list = list) { range = it }
+}
+
+/**
+ * The stats page opens on Today every time it is opened afresh (leaving the tab or the app forgets the choice); a configuration change
+ * that recreates the activity (language) keeps it. Rotation and dark mode do not recreate it, so composition keeps it then.
+ */
+object StatsTabSelection {
+    private var kept: StatsRange? = null
+
+    fun open(): StatsRange = (kept ?: StatsRange.Today).also { kept = null }
+
+    fun close(range: StatsRange, changingConfigurations: Boolean) {
+        kept = if (changingConfigurations) range else null
+    }
+}
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
 
 @Composable
 fun StatsReport(
     stats: Stats?,
     range: StatsRange,
-    nowHour: Int = java.time.LocalTime.now().hour,
     list: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     onRange: (StatsRange) -> Unit,
 ) {
@@ -144,7 +169,7 @@ fun StatsReport(
         }
         val s = stats ?: return@LazyColumn
         val today = s.range == StatsRange.Today
-        if (s.empty && !today) {
+        if (s.empty && s.range == StatsRange.All) {
             item { EmptyState(null, stringResource(R.string.stats_empty), Modifier.padding(top = 40.dp)) }
             return@LazyColumn
         }
@@ -171,12 +196,12 @@ fun StatsReport(
         val trendIndex = ++chapter
         item(key = "trend") {
             Chapter(trendIndex, stringResource(R.string.stats_trend)) {
-                if (today) DayHours(s.hourly, nowHour)
+                if (s.range != StatsRange.All) PeriodChart(s)
                 else RidgeChart(s.trend, trendLabels(s.trend, s.range), Vermilion, Cobalt, p.muted, MaterialTheme.colorScheme.onSurface)
             }
         }
         if (s.empty) return@LazyColumn
-        if (!today) {
+        if (s.range != StatsRange.Today && s.range != StatsRange.Week) {
             val n = ++chapter
             item(key = "week") {
                 Chapter(n, stringResource(R.string.stats_week)) {
@@ -193,26 +218,34 @@ fun StatsReport(
     }
 }
 
-/** Today by clock hour, labelled every six hours; the current hour in vermilion. */
+/**
+ * The period so far as columns: Today by clock hour, the week by day (Monday first), the month by day, the year by month.
+ * Now's column is vermilion; columns still to come are a faint tick.
+ */
 @Composable
-private fun DayHours(hourly: List<Long>, nowHour: Int) {
+private fun PeriodChart(s: Stats) {
     val p = palette
-    TodayHours(hourly, nowHour, Cobalt, Vermilion, p.rule, Modifier.fillMaxWidth().height(132.dp))
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth()) {
-        listOf(0, 6, 12, 18).forEach { h ->
-            Text("%02d".format(h), Modifier.weight(1f), style = EchoType.label, color = p.muted)
+    val res = LocalContext.current.resources
+    val weekdays = stringArrayResource(R.array.weekdays_short)
+    val values = if (s.range == StatsRange.Today) s.hourly else s.trend.map { it.ms }
+    val labels = remember(s.range, s.trend, res.locale, weekdays.toList()) {
+        when (s.range) {
+            StatsRange.Today -> listOf(0, 6, 12, 18).map { it to "%02d".format(it) }
+            StatsRange.Week -> s.trend.indices.map { it to weekdays[it] }
+            StatsRange.Month -> s.trend.indices.filter { it % 7 == 0 }.map { it to res.formatDate(s.trend[it].date, R.string.date_trend_day) }
+            else -> s.trend.indices.filter { it % 3 == 0 }.map { it to res.formatDate(s.trend[it].date, R.string.date_trend_month) }
         }
     }
+    PeriodBars(values, s.current, labels, s.range, Cobalt, Vermilion, p.rule, p.muted, Modifier.fillMaxWidth().height(156.dp))
 }
 
 @Composable
 private fun rangeLine(range: StatsRange, today: LocalDate): String {
-    if (range == StatsRange.Today) return formatDate(today, R.string.date_home)
-    val d = range.days ?: return stringResource(R.string.stats_all_time)
-    val from = today.minusDays(d - 1)
-    val pattern = if (from.year == today.year) R.string.date_range_day else R.string.date_range_day_year
-    return stringResource(R.string.date_range, formatDate(from, pattern), formatDate(today, pattern))
+    val from = com.novcloud.echo.domain.StatsPeriods.start(range, today) ?: return stringResource(R.string.stats_all_time)
+    if (from == today) return formatDate(today, R.string.date_home)
+    // The year range names its year once, on its first day.
+    val first = if (range == StatsRange.Year) R.string.date_range_day_year else R.string.date_range_day
+    return stringResource(R.string.date_range, formatDate(from, first), formatDate(today, R.string.date_range_day))
 }
 
 @Composable
@@ -230,12 +263,10 @@ private fun periodName(h: Int): String = stringArrayResource(R.array.stats_perio
 @Composable
 private fun trendLabels(points: List<TrendPoint>, range: StatsRange): List<String> {
     val res = LocalContext.current.resources
-    val weekdays = stringArrayResource(R.array.weekdays_short)
     return remember(points, range, res.locale) {
         points.map { pt ->
             when {
                 pt.monthly -> res.formatDate(pt.date, R.string.date_trend_month)
-                range == StatsRange.Week -> weekdays[pt.date.dayOfWeek.value - 1]
                 else -> res.formatDate(pt.date, R.string.date_trend_day)
             }
         }
@@ -303,22 +334,17 @@ private fun ReportPoster(s: Stats, today: LocalDate) {
                 if (hours > 0) Text(stringResource(R.string.duration_minutes, number((minutes % 60).toInt())), style = MaterialTheme.typography.bodyMedium, color = Paper.copy(alpha = 0.6f))
             }
             Spacer(Modifier.weight(1f))
-            val avg = s.averageMs
-            if (range == StatsRange.Today) {
-                if (avg != null && !s.empty) {
-                    val diff = (s.totalMs - avg) / 60_000
-                    Column(Modifier.padding(start = 12.dp, bottom = 18.dp), horizontalAlignment = Alignment.End) {
-                        Stamp((if (diff >= 0) "+" else "−") + durationText(kotlin.math.abs(diff)), diff >= 0)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.stats_today_vs_average), Modifier.widthIn(max = 112.dp), style = EchoType.label,
-                            color = Paper.copy(alpha = 0.55f), textAlign = TextAlign.End, maxLines = 2,
-                        )
-                    }
+            if (s.comparable) {
+                // Minutes, not percent: early in a period the previous one's few minutes make percentages swing wildly.
+                val diff = (s.totalMs - s.previousMs) / 60_000
+                Column(Modifier.padding(start = 12.dp, bottom = 18.dp), horizontalAlignment = Alignment.End) {
+                    Stamp((if (diff >= 0) "+" else "−") + durationText(kotlin.math.abs(diff)), diff >= 0)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(compareCaption(range)), Modifier.widthIn(max = 112.dp), style = EchoType.label,
+                        color = Paper.copy(alpha = 0.55f), textAlign = TextAlign.End, maxLines = 2,
+                    )
                 }
-            } else if (range.days != null && s.previousMs > 0) {
-                val pct = ((s.totalMs - s.previousMs) * 100 / s.previousMs)
-                Stamp((if (pct >= 0) "+" else "−") + "${kotlin.math.abs(pct)}%", pct >= 0, Modifier.padding(bottom = 26.dp))
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -330,14 +356,30 @@ private fun ReportPoster(s: Stats, today: LocalDate) {
             PosterFigure(s.artists.toLong(), pluralStringResource(R.plurals.label_artists, s.artists), Modifier.weight(1f).padding(start = 14.dp))
         }
         Spacer(Modifier.height(18.dp))
-        DayStrip(s.recentDays, Vermilion, Paper.copy(alpha = 0.08f))
+        DayStrip(s.strip, Vermilion, Paper.copy(alpha = 0.08f))
         Spacer(Modifier.height(8.dp))
         Row {
-            Text(stringResource(R.string.stats_last_28_days), style = EchoType.label, color = Paper.copy(alpha = 0.45f))
+            Text(stripLabel(range, today), style = EchoType.label, color = Paper.copy(alpha = 0.45f))
             Spacer(Modifier.weight(1f))
-            Text(count(R.plurals.stats_days_with_music, s.activeDays), style = EchoType.label, color = Paper.copy(alpha = 0.45f))
+            Text(count(R.plurals.stats_days_with_music, s.stripDays), style = EchoType.label, color = Paper.copy(alpha = 0.45f))
         }
     }
+}
+
+private fun compareCaption(range: StatsRange): Int = when (range) {
+    StatsRange.Today -> R.string.stats_vs_yesterday
+    StatsRange.Week -> R.string.stats_vs_last_week
+    StatsRange.Month -> R.string.stats_vs_last_month
+    else -> R.string.stats_vs_last_year
+}
+
+/** What the poster's strip shows: the last 28 days (Today, All), Monday to Sunday, the month's days, the year's months. */
+@Composable
+private fun stripLabel(range: StatsRange, today: LocalDate): String = when (range) {
+    StatsRange.Week -> stringResource(R.string.stats_strip_week)
+    StatsRange.Month -> formatDate(today, R.string.date_strip_month)
+    StatsRange.Year -> formatDate(today, R.string.date_strip_year)
+    else -> stringResource(R.string.stats_last_28_days)
 }
 
 @Composable

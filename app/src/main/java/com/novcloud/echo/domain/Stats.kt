@@ -8,13 +8,53 @@ import com.novcloud.echo.data.mostCommon
 import com.novcloud.echo.data.UNKNOWN
 import com.novcloud.echo.data.db.PlayEvent
 import com.novcloud.echo.data.displayAlbum
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 
-enum class StatsRange(val days: Long?) {
-    Today(1), Week(7), Month(30), Year(365), All(null)
+/** Calendar periods to date (they accumulate): today, this ISO week (from Monday), this month, this year; and everything. */
+enum class StatsRange { Today, Week, Month, Year, All }
+
+/** Where each period starts and the same elapsed point one period back, by the local clock. */
+object StatsPeriods {
+    fun start(range: StatsRange, today: LocalDate): LocalDate? = when (range) {
+        StatsRange.Today -> today
+        StatsRange.Week -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        StatsRange.Month -> today.withDayOfMonth(1)
+        StatsRange.Year -> today.withDayOfYear(1)
+        StatsRange.All -> null
+    }
+
+    /** The day after the period ends (its exclusive end), or null for All. */
+    fun end(range: StatsRange, today: LocalDate): LocalDate? {
+        val start = start(range, today) ?: return null
+        return when (range) {
+            StatsRange.Today -> start.plusDays(1)
+            StatsRange.Week -> start.plusWeeks(1)
+            StatsRange.Month -> start.plusMonths(1)
+            else -> start.plusYears(1)
+        }
+    }
+
+    /**
+     * The previous period up to the same point: yesterday until this time, last week until this weekday and time,
+     * last month until this day of the month (clamped to its length: 31 March compares with up to 28 February) and time, last year likewise.
+     */
+    fun previous(range: StatsRange, now: ZonedDateTime): Pair<ZonedDateTime, ZonedDateTime>? {
+        val start = start(range, now.toLocalDate()) ?: return null
+        val zone = now.zone
+        return when (range) {
+            StatsRange.Today -> start.minusDays(1).atStartOfDay(zone) to now.minusDays(1)
+            StatsRange.Week -> start.minusWeeks(1).atStartOfDay(zone) to now.minusWeeks(1)
+            StatsRange.Month -> start.minusMonths(1).atStartOfDay(zone) to now.minusMonths(1)
+            StatsRange.Year -> start.minusYears(1).atStartOfDay(zone) to now.minusYears(1)
+            StatsRange.All -> null
+        }
+    }
 }
 
 @Immutable
@@ -43,11 +83,16 @@ data class Stats(
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
     val completionRate: Float = 0f,
-    val recentDays: List<Long> = List(28) { 0L },
-    /** Today only: daily average over the seven days before today; null when none of them had music. */
-    val averageMs: Long? = null,
+    /** The poster's strip: the last 28 days for Today and All, the week's 7 days, the month's days, the year's 12 months. */
+    val strip: List<Long> = List(28) { 0L },
+    /** Days with music in what the strip stands for: the last 28 days for Today, otherwise the range. */
+    val stripDays: Int = 0,
+    /** The bucket of [trend] (the hour of [hourly] for Today) that holds now; later ones are still to come. */
+    val current: Int = 0,
 ) {
     val empty get() = plays == 0
+    /** Whether the previous period up to the same point had music to compare with ([previousMs]). */
+    val comparable get() = range != StatsRange.All && previousMs > 0
     val peakHour get() = hourly.indices.maxByOrNull { hourly[it] } ?: 0
     val peakWeekday get() = weekday.indices.maxByOrNull { weekday[it] } ?: 0
 }
@@ -59,51 +104,45 @@ object StatsOrder {
 }
 
 object StatsEngine {
-    private const val DAY = 86_400_000L
-
     /**
-     * [StatsRange.Today] runs from local midnight to [now]: each play counts only the part of it inside the day (a play
-     * across midnight is split), its hours are spread over the clock hours it covers, and [Stats.previousMs] is the seven days before.
+     * Each range runs from the local start of its period to [now]: a play counts only the part of it inside the period (a play across the
+     * boundary is split there), and its time is spread over the clock hours and days it covers. [Stats.previousMs] is the previous period
+     * up to the same point ([StatsPeriods.previous]); All has none.
      */
     fun compute(
         all: List<PlayEvent>, lib: Library, range: StatsRange, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
     ): Stats {
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val from = range.days?.let { today.minusDays(it - 1).atStartOfDay(zone).toInstant().toEpochMilli() } ?: Long.MIN_VALUE
-        val events: List<PlayEvent>
-        val previousMs: Long
+        val zNow = Instant.ofEpochMilli(now).atZone(zone)
+        val today = zNow.toLocalDate()
+        val from = StatsPeriods.start(range, today)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
+        val until = StatsPeriods.end(range, today)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE
         val hourly = LongArray(24)
-        if (range == StatsRange.Today) {
-            val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            val weekStart = today.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
-            events = all.mapNotNull { e ->
-                val to = e.startedAt + e.listenedMs.coerceAtLeast(0)
-                val ms = overlap(e.startedAt, to, from, end)
-                if (ms <= 0) null else {
-                    spreadOverHours(maxOf(e.startedAt, from), minOf(to, end), zone, hourly)
-                    e.copy(startedAt = maxOf(e.startedAt, from), listenedMs = ms)
-                }
+        val weekday = LongArray(7)
+        val byDay = HashMap<LocalDate, Long>()
+        val events = all.mapNotNull { e ->
+            val to = minOf(e.startedAt + e.listenedMs.coerceAtLeast(0), until)
+            val s = maxOf(e.startedAt, from)
+            spread(s, to, zone) { z, ms ->
+                hourly[z.hour] += ms
+                weekday[z.dayOfWeek.value - 1] += ms
+                byDay.merge(z.toLocalDate(), ms, Long::plus)
             }
-            previousMs = all.sumOf { overlap(it.startedAt, it.startedAt + it.listenedMs.coerceAtLeast(0), weekStart, from) }
-        } else {
-            events = all.filter { it.startedAt >= from }
-            previousMs = range.days?.let { d ->
-                val pFrom = from - d * DAY
-                all.filter { it.startedAt in pFrom until from }.sumOf { it.listenedMs }
-            } ?: 0L
+            when {
+                range == StatsRange.All -> e
+                s == e.startedAt && to == e.startedAt + e.listenedMs && to > s -> e
+                to <= s -> null
+                else -> e.copy(startedAt = s, listenedMs = to - s)
+            }
         }
+        val previousMs = StatsPeriods.previous(range, zNow)?.let { (ps, pe) ->
+            val a = ps.toInstant().toEpochMilli()
+            val b = pe.toInstant().toEpochMilli()
+            all.sumOf { overlap(it.startedAt, it.startedAt + it.listenedMs.coerceAtLeast(0), a, b) }
+        } ?: 0L
 
         val days = all.map { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }.toSortedSet()
         val (current, longest) = streaks(days, today)
-
-        val weekday = LongArray(7)
-        events.forEach {
-            val z = Instant.ofEpochMilli(it.startedAt).atZone(zone)
-            if (range != StatsRange.Today) hourly[z.hour] += it.listenedMs
-            weekday[z.dayOfWeek.value - 1] += it.listenedMs
-        }
-
-        val trend = trend(events, range, today, zone, all.firstOrNull()?.startedAt)
+        val trend = trend(byDay, range, today, zone, all.minOfOrNull { it.startedAt })
 
         val songAgg = events.groupBy { it.songId }.map { (id, l) ->
             val e = l.last()
@@ -137,22 +176,31 @@ object StatsEngine {
             Ranked(g, g, "", null, l.sumOf { it.listenedMs }, l.size)
         }.sortedWith(StatsOrder.byTime).take(6)
 
-        val dayMs = all.filter { it.startedAt >= today.minusDays(27).atStartOfDay(zone).toInstant().toEpochMilli() }
-            .groupBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
-            .mapValues { (_, l) -> l.sumOf { it.listenedMs } }
-        val recentDays = (27 downTo 0).map { dayMs[today.minusDays(it.toLong())] ?: 0L }
+        val activeDays = byDay.count { it.value > 0 }
+        val strip: List<Long>
+        val stripDays: Int
+        if (range == StatsRange.Today || range == StatsRange.All) {
+            val since = today.minusDays(27).atStartOfDay(zone).toInstant().toEpochMilli()
+            val recent = HashMap<LocalDate, Long>()
+            all.forEach { e ->
+                spread(maxOf(e.startedAt, since), e.startedAt + e.listenedMs.coerceAtLeast(0), zone) { z, ms -> recent.merge(z.toLocalDate(), ms, Long::plus) }
+            }
+            strip = (27 downTo 0).map { recent[today.minusDays(it.toLong())] ?: 0L }
+            stripDays = if (range == StatsRange.Today) strip.count { it > 0 } else activeDays
+        } else {
+            strip = trend.map { it.ms }
+            stripDays = activeDays
+        }
 
         return Stats(
-            recentDays = recentDays,
             range = range,
             date = today,
-            averageMs = if (range == StatsRange.Today && previousMs > 0) previousMs / 7 else null,
             totalMs = events.sumOf { it.listenedMs },
             previousMs = previousMs,
             plays = events.size,
             songs = events.map { it.songId }.distinct().size,
             artists = artistMs.size,
-            activeDays = events.map { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }.distinct().size,
+            activeDays = activeDays,
             trend = trend,
             hourly = hourly.toList(),
             weekday = weekday.toList(),
@@ -163,46 +211,53 @@ object StatsEngine {
             currentStreak = current,
             longestStreak = longest,
             completionRate = if (events.isEmpty()) 0f else events.count { it.completed } / events.size.toFloat(),
+            strip = strip,
+            stripDays = stripDays,
+            current = when (range) {
+                StatsRange.Today -> zNow.hour
+                StatsRange.Week -> today.dayOfWeek.value - 1
+                StatsRange.Month -> today.dayOfMonth - 1
+                StatsRange.Year -> today.monthValue - 1
+                StatsRange.All -> trend.lastIndex.coerceAtLeast(0)
+            },
         )
     }
 
     private fun overlap(from: Long, to: Long, start: Long, end: Long): Long = (minOf(to, end) - maxOf(from, start)).coerceAtLeast(0)
 
-    /** Adds [from, to) to the local clock hours it covers (DST days have 23 or 25 of them; each lands on its hour of day). */
-    private fun spreadOverHours(from: Long, to: Long, zone: ZoneId, hourly: LongArray) {
+    /** Splits [from, to) at the local clock hours it crosses, so at midnights too (DST days have 23 or 25 hours; each lands on its hour of day). */
+    private inline fun spread(from: Long, to: Long, zone: ZoneId, add: (ZonedDateTime, Long) -> Unit) {
         var t = from
         while (t < to) {
             val z = Instant.ofEpochMilli(t).atZone(zone)
             val next = minOf(to, z.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli())
-            hourly[z.hour] += next - t
+            add(z, next - t)
             t = next
         }
     }
 
-    private fun trend(events: List<PlayEvent>, range: StatsRange, today: LocalDate, zone: ZoneId, first: Long?): List<TrendPoint> {
-        fun dayOf(e: PlayEvent) = Instant.ofEpochMilli(e.startedAt).atZone(zone).toLocalDate()
+    /** Today: none (its chart is [Stats.hourly]); Week: Monday to Sunday; Month: each of its days; Year: its 12 months; All: months, the last 24 at most. */
+    private fun trend(byDay: Map<LocalDate, Long>, range: StatsRange, today: LocalDate, zone: ZoneId, first: Long?): List<TrendPoint> {
+        fun days(from: LocalDate, n: Int) = (0 until n).map { i -> from.plusDays(i.toLong()).let { d -> TrendPoint(d, byDay[d] ?: 0) } }
+        fun byMonth(): Map<LocalDate, Long> = HashMap<LocalDate, Long>().also { m -> byDay.forEach { (d, ms) -> m.merge(d.withDayOfMonth(1), ms, Long::plus) } }
         return when (range) {
             StatsRange.Today -> emptyList()
-            StatsRange.Week, StatsRange.Month -> {
-                val n = range.days!!.toInt()
-                val byDay = events.groupBy { dayOf(it) }.mapValues { (_, l) -> l.sumOf { it.listenedMs } }
-                (n - 1 downTo 0).map { i ->
-                    val d = today.minusDays(i.toLong())
-                    TrendPoint(d, byDay[d] ?: 0)
-                }
+            StatsRange.Week -> days(StatsPeriods.start(range, today)!!, 7)
+            StatsRange.Month -> days(today.withDayOfMonth(1), today.lengthOfMonth())
+            StatsRange.Year -> {
+                val m = byMonth()
+                (1..12).map { i -> LocalDate.of(today.year, i, 1).let { d -> TrendPoint(d, m[d] ?: 0, monthly = true) } }
             }
-            StatsRange.Year, StatsRange.All -> {
-                val start = when {
-                    range == StatsRange.Year || first == null -> today.withDayOfMonth(1).minusMonths(11)
-                    else -> Instant.ofEpochMilli(first).atZone(zone).toLocalDate().withDayOfMonth(1)
-                }
-                val months = (ChronoUnit.MONTHS.between(start, today.withDayOfMonth(1)) + 1).toInt().coerceIn(1, 120)
-                val firstMonth = if (months > 24) today.withDayOfMonth(1).minusMonths(23) else start
-                val count = months.coerceAtMost(24)
-                val byMonth = events.groupBy { dayOf(it).withDayOfMonth(1) }.mapValues { (_, l) -> l.sumOf { it.listenedMs } }
-                (0 until count).map { i ->
-                    val m = firstMonth.plusMonths(i.toLong())
-                    TrendPoint(m, byMonth[m] ?: 0, monthly = true)
+            StatsRange.All -> {
+                val m = byMonth()
+                val thisMonth = today.withDayOfMonth(1)
+                val start = first?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().withDayOfMonth(1) }?.takeIf { it <= thisMonth }
+                    ?: thisMonth.minusMonths(11)
+                val months = (ChronoUnit.MONTHS.between(start, thisMonth) + 1).toInt().coerceIn(1, 120)
+                val firstMonth = if (months > 24) thisMonth.minusMonths(23) else start
+                (0 until months.coerceAtMost(24)).map { i ->
+                    val d = firstMonth.plusMonths(i.toLong())
+                    TrendPoint(d, m[d] ?: 0, monthly = true)
                 }
             }
         }

@@ -4,7 +4,7 @@ import com.novcloud.echo.data.Library
 import com.novcloud.echo.data.Song
 import com.novcloud.echo.data.db.PlayEvent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -44,7 +44,8 @@ class TodayStatsTest {
         assertEquals(2 * min, t.hourly[0])
         assertEquals(2 * min, t.hourly.sum())
         assertEquals(1, t.plays)
-        assertEquals(min / 7, t.averageMs)
+        assertEquals(0L, t.previousMs)
+        assertFalse(t.comparable)
         val yesterday = today(listOf(e), at(shanghai, 2026, 11, 7, 23, 59) + 30_000, shanghai)
         assertEquals(min, yesterday.totalMs)
         assertEquals(min, yesterday.hourly[23])
@@ -59,7 +60,7 @@ class TodayStatsTest {
         assertEquals(min, t.totalMs)
         assertEquals(1, t.plays)
         assertEquals(1, t.songs)
-        assertEquals(3 * min / 7, t.averageMs)
+        assertEquals(0L, t.previousMs)
     }
 
     @Test
@@ -68,10 +69,10 @@ class TodayStatsTest {
         val inShanghai = today(listOf(e), at(shanghai, 2026, 11, 8, 12), shanghai)
         assertEquals(4 * min, inShanghai.totalMs)
         assertEquals(4 * min, inShanghai.hourly[1])
-        val inNewYork = today(listOf(e), at(newYork, 2026, 11, 8, 12), newYork)
+        val inNewYork = today(listOf(e), at(newYork, 2026, 11, 8, 13), newYork)
         assertTrue(inNewYork.empty)
         assertEquals(0, inNewYork.plays)
-        assertEquals(4 * min / 7, inNewYork.averageMs)
+        assertEquals(4 * min, inNewYork.previousMs)
         val nyDayBefore = today(listOf(e), at(newYork, 2026, 11, 7, 18), newYork)
         assertEquals(4 * min, nyDayBefore.hourly[12])
     }
@@ -98,6 +99,8 @@ class TodayStatsTest {
             play(3, at(shanghai, 2026, 11, 1, 12), 14 * min),
             play(3, at(shanghai, 2026, 10, 31, 23, 59), 70 * min),
             play(3, at(shanghai, 2026, 11, 8, 23), 4 * min),
+            play(1, at(shanghai, 2026, 11, 7, 21), 5 * min),
+            play(1, at(shanghai, 2026, 11, 7, 22, 30), 5 * min),
         )
         val t = today(events, now, shanghai)
         assertEquals(14 * min + 4 * min, t.totalMs)
@@ -112,7 +115,8 @@ class TodayStatsTest {
         assertEquals(18 * min, t.topAlbums.sumOf { it.ms })
         assertEquals(listOf("Pop"), t.topGenres.map { it.title })
         assertEquals(1, t.activeDays)
-        assertEquals((14 * min + 69 * min) / 7, t.averageMs)
+        assertEquals(5 * min, t.previousMs)
+        assertTrue(t.comparable)
         assertEquals(4 * min, t.hourly[8])
         assertEquals(6 * min, t.hourly[21])
         assertEquals(4 * min, t.hourly[23])
@@ -126,7 +130,7 @@ class TodayStatsTest {
         assertEquals(0L, t.totalMs)
         assertTrue(t.topSongs.isEmpty())
         assertTrue(t.topArtists.isEmpty())
-        assertNull(t.averageMs)
+        assertFalse(t.comparable)
         assertEquals(List(24) { 0L }, t.hourly)
     }
 
@@ -152,12 +156,22 @@ class TodayStatsTest {
     }
 
     @Test
-    fun todayIsTheFirstRangeAndOnlyItHasADailyAverage() {
+    fun todayIsTheFirstRangeAndComparesWithThisTimeYesterday() {
         assertEquals(StatsRange.Today, StatsRange.entries.first())
         val now = at(shanghai, 2026, 11, 8, 10)
-        val events = listOf(play(1, at(shanghai, 2026, 11, 7, 10), 7 * min), play(1, at(shanghai, 2026, 11, 8, 9), min))
-        assertEquals(min, today(events, now, shanghai).averageMs)
-        assertNull(StatsEngine.compute(events, lib, StatsRange.Week, now, shanghai).averageMs)
-        assertEquals(24, StatsEngine.compute(events, lib, StatsRange.Week, now, shanghai).hourly.size)
+        val events = listOf(
+            play(1, at(shanghai, 2026, 11, 7, 9, 30), 7 * min),
+            play(1, at(shanghai, 2026, 11, 7, 9, 55), 10 * min),
+            play(1, at(shanghai, 2026, 11, 8, 9), min),
+        )
+        val t = today(events, now, shanghai)
+        assertEquals(12 * min, t.previousMs)
+        assertTrue(t.comparable)
+        assertEquals(10, t.current)
+        assertEquals(28, t.strip.size)
+        assertEquals(2, t.stripDays)
+        val week = StatsEngine.compute(events, lib, StatsRange.Week, now, shanghai)
+        assertEquals(0L, week.previousMs)
+        assertEquals(24, week.hourly.size)
     }
 }

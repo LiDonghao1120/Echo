@@ -65,6 +65,7 @@ class EnglishScreenshotTest : ScreenshotBase() {
     @Test fun stats_tall_en() = app("stats_tall_en", route = "stats", tall = 3900)
     @Test fun stats_light_tall_en() = app("stats_light_tall_en", dark = false, route = "stats", tall = 3900)
     @Test fun stats_today_en() = todayStats("stats_today_en")
+    @Test fun stats_week_en() = periodStats("stats_week_en", com.novcloud.echo.domain.StatsRange.Week)
 
     @Test fun settings_en() = app("settings_en", route = "settings")
     @Test fun settings_tall_en() = app("settings_tall_en", route = "settings", tall = 2200)

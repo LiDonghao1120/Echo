@@ -342,7 +342,52 @@ abstract class ScreenshotBase {
                 val actions = AppActions(nav, c.player, c.library, c.home, { _, _ -> }, {}, {})
                 androidx.compose.runtime.CompositionLocalProvider(LocalActions provides actions) {
                     Surface(color = MaterialTheme.colorScheme.surface) {
-                        com.novcloud.echo.ui.stats.StatsReport(stats, com.novcloud.echo.domain.StatsRange.Today, nowHour = 19) {}
+                        com.novcloud.echo.ui.stats.StatsReport(stats, com.novcloud.echo.domain.StatsRange.Today) {}
+                    }
+                }
+            }
+        }
+        settle(2)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    /**
+     * The stats page on a calendar range (v0.14.1) with a fixed fictional history: most days from 1 October to Thursday 12 November 2026,
+     * 19:40 in Shanghai, so the week has days still to come and October gives the month something to compare with.
+     */
+    protected fun periodStats(name: String, range: com.novcloud.echo.domain.StatsRange, dark: Boolean = true) {
+        compose.mainClock.autoAdvance = false
+        Samples.seed(ctx, withArt = true)
+        val c = Samples.app(ctx)
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val now = java.time.LocalDateTime.of(2026, 11, 12, 19, 40).atZone(zone).toInstant().toEpochMilli()
+        val songs = listOf("Ivy Calder", "Ivy Calder", "Kira Nox", "温屿", "The Velvet Static", "Ivy Calder", "Otis Fenwick")
+            .mapIndexed { i, artist -> Samples.songs.filter { it.artist == artist }.let { l -> l[i % l.size] } }
+        val min = 60_000L
+        val events = generateSequence(java.time.LocalDate.of(2026, 10, 1)) { it.plusDays(1) }.takeWhile { it <= java.time.LocalDate.of(2026, 11, 12) }
+            .filter { it.dayOfYear % 5 != 3 }
+            .flatMap { d ->
+                val n = 2 + d.dayOfYear % 4
+                (0 until n).map { k ->
+                    val s = songs[(d.dayOfYear + k) % songs.size]
+                    val start = d.atTime(listOf(8, 12, 21, 23)[k], 10 + (d.dayOfYear * 7 + k * 13) % 40).atZone(zone).toInstant().toEpochMilli()
+                    val ms = (8 + (d.dayOfYear + k * 5) % 22) * min
+                    com.novcloud.echo.data.db.PlayEvent(
+                        songId = s.id, title = s.title, artist = s.artist, album = s.album, albumId = s.albumId, genre = s.genre,
+                        startedAt = start, listenedMs = ms, songDurationMs = s.durationMs, completed = ms >= s.durationMs,
+                    )
+                }
+            }
+            .filter { it.startedAt + it.listenedMs <= now }
+            .toList()
+        val stats = com.novcloud.echo.domain.StatsEngine.compute(events, Samples.library, range, now, zone)
+        compose.setContent {
+            EchoTheme(dark, motion = false) {
+                val nav = androidx.navigation.compose.rememberNavController()
+                val actions = AppActions(nav, c.player, c.library, c.home, { _, _ -> }, {}, {})
+                androidx.compose.runtime.CompositionLocalProvider(LocalActions provides actions) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        com.novcloud.echo.ui.stats.StatsReport(stats, range) {}
                     }
                 }
             }
@@ -420,6 +465,8 @@ class ScreenshotTest : ScreenshotBase() {
     @Test fun stats_today_dark() = todayStats("stats_today_dark", tall = 2900)
     @Test fun stats_today_light() = todayStats("stats_today_light", dark = false)
     @Test fun stats_today_empty_dark() = todayStats("stats_today_empty_dark", empty = true)
+    @Test fun stats_week_dark() = periodStats("stats_week_dark", com.novcloud.echo.domain.StatsRange.Week)
+    @Test fun stats_month_dark() = periodStats("stats_month_dark", com.novcloud.echo.domain.StatsRange.Month)
 
     @Test fun nowplaying_dark() = app("nowplaying_dark", expanded = true)
 

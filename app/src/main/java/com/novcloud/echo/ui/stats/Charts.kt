@@ -237,41 +237,60 @@ fun DayStrip(days: List<Long>, color: Color, empty: Color, modifier: Modifier = 
     val maxV = max(1L, days.maxOrNull() ?: 1L)
     val grow = rememberGrow(days, 300)
     Canvas(modifier.fillMaxWidth().height(22.dp)) {
-        val n = days.size
+        val n = days.size.coerceAtLeast(1)
         val gap = 3.dp.toPx()
-        val cell = min((size.width - gap * (n - 1)) / n, size.height)
-        val y = (size.height - cell) / 2
+        // Few cells (a week, a year's months) stretch across the width; many are squares.
+        val w = (size.width - gap * (n - 1)) / n
+        val h = min(w, size.height)
+        val y = (size.height - h) / 2
         days.forEachIndexed { i, v ->
-            val x = i * (cell + gap)
-            drawRect(empty, Offset(x, y), Size(cell, cell))
+            val x = i * (w + gap)
+            drawRect(empty, Offset(x, y), Size(w, h))
             if (v > 0) {
                 val a = (0.3f + 0.7f * v / maxV) * grow
-                drawRect(color.copy(alpha = a), Offset(x, y), Size(cell, cell))
+                drawRect(color.copy(alpha = a), Offset(x, y), Size(w, h))
             }
         }
     }
 }
 
-/** A day by clock hour: square-topped columns from a baseline, the current hour in [now]. Empty hours are a tick. */
+/**
+ * A period's columns from a baseline with labels under chosen columns: square-topped bars, [current] in [now], columns after it
+ * (still to come) a faint tick, empty ones a tick. Grows once per [animKey].
+ */
 @Composable
-fun TodayHours(hourly: List<Long>, nowHour: Int, bar: Color, now: Color, track: Color, modifier: Modifier = Modifier) {
-    val maxV = max(1L, hourly.maxOrNull() ?: 1L)
-    val grow = rememberGrow(Unit, 200)
+fun PeriodBars(
+    values: List<Long>, current: Int, labels: List<Pair<Int, String>>, animKey: Any,
+    bar: Color, now: Color, track: Color, label: Color, modifier: Modifier = Modifier,
+) {
+    val maxV = max(1L, values.maxOrNull() ?: 1L)
+    val grow = rememberGrow(animKey, 200)
+    val measurer = rememberTextMeasurer()
     Canvas(modifier) {
-        val n = 24
-        val gap = 2.dp.toPx()
+        val n = values.size.coerceAtLeast(1)
+        val labelH = 22.dp.toPx()
+        val bottom = size.height - labelH
+        val gap = (if (n <= 12) 6.dp else 2.dp).toPx()
         val w = (size.width - gap * (n - 1)) / n
         val tick = 2.dp.toPx()
-        for (i in 0 until n) {
+        for (i in values.indices) {
             val x = i * (w + gap)
-            val v = hourly.getOrElse(i) { 0L }
-            val c = if (i == nowHour) now else bar
-            if (v <= 0) {
-                drawRect(if (i == nowHour) now else track, Offset(x, size.height - tick), Size(w, tick))
-            } else {
-                val h = max(tick * 2, size.height * (v.toFloat() / maxV) * grow)
-                drawRect(c, Offset(x, size.height - h), Size(w, h))
+            val v = values[i]
+            when {
+                i > current -> drawRect(track.copy(alpha = track.alpha * 0.45f), Offset(x, bottom - tick), Size(w, tick))
+                v <= 0 -> drawRect(if (i == current) now else track, Offset(x, bottom - tick), Size(w, tick))
+                else -> {
+                    val h = max(tick * 2, bottom * (v.toFloat() / maxV) * grow)
+                    drawRect(if (i == current) now else bar, Offset(x, bottom - h), Size(w, h))
+                }
             }
+        }
+        val style = EchoType.label.copy(fontSize = 10.sp, letterSpacing = 0.5.sp)
+        labels.forEach { (i, text) ->
+            if (i !in values.indices) return@forEach
+            val t = measurer.measure(text, style.copy(color = if (i == current) now else label))
+            val x = (i * (w + gap) + (w - t.size.width) / 2f).coerceIn(0f, size.width - t.size.width)
+            drawText(t, topLeft = Offset(x, size.height - t.size.height))
         }
     }
 }

@@ -114,6 +114,8 @@ class CoreTest {
         assertEquals(21, s.peakHour)
         assertEquals(2, s.artists)
         assertEquals(7, s.trend.size)
-        assertEquals(5 * 600_000L, s.totalMs)
+        // Saturday 24 Oct: the week began on Monday the 19th, so the plays of the 17th and 16th are last week's.
+        assertEquals(LocalDate.of(2026, 10, 19), s.trend.first().date)
+        assertEquals(4 * 600_000L, s.totalMs)
     }
 }
