@@ -367,7 +367,7 @@ abstract class ScreenshotBase {
         val events = generateSequence(java.time.LocalDate.of(2026, 10, 1)) { it.plusDays(1) }.takeWhile { it <= java.time.LocalDate.of(2026, 11, 12) }
             .filter { it.dayOfYear % 5 != 3 }
             .flatMap { d ->
-                val n = 2 + d.dayOfYear % 4
+                val n = 2 + d.dayOfYear % 3
                 (0 until n).map { k ->
                     val s = songs[(d.dayOfYear + k) % songs.size]
                     val start = d.atTime(listOf(8, 12, 21, 23)[k], 10 + (d.dayOfYear * 7 + k * 13) % 40).atZone(zone).toInstant().toEpochMilli()
