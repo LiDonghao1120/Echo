@@ -55,6 +55,24 @@ class PlayTrackerTest {
         assertEquals(listOf(1L, 2L), rows.map { it.songId })
     }
 
+    /** A crossfade hands off at the start of the fade: the outgoing song ends there, played through, and the overlap belongs to the incoming one. */
+    @Test fun crossfadeHandoffCountsTheOverlapOnce() {
+        tracker.onTrack(track(1, durationMs = 240_000), playing = true)
+        advance(235_000)
+        tracker.onCompleted(track(2), playing = true)
+        advance(60_000)
+        tracker.onTrack(track(3), playing = true)
+        val first = allRows.first { it.songId == 1L }
+        assertEquals(235_000L, first.listenedMs)
+        assertTrue(first.completed)
+        assertEquals(PlayEvents.END_THROUGH, first.ending)
+        val second = allRows.first { it.songId == 2L }
+        assertEquals(60_000L, second.listenedMs)
+        assertEquals(PlayEvents.ORIGIN_AUTO, second.origin)
+        assertEquals(1_000_000_000L + 235_000L, second.startedAt)
+        assertEquals(295_000L, allRows.filter { it.songId != 3L }.sumOf { it.listenedMs })
+    }
+
     @Test fun pauseAndResumeAccumulateIntoOneRow() {
         tracker.onTrack(track(1), playing = true)
         advance(30_000)

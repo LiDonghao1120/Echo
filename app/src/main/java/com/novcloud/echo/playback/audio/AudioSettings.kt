@@ -1,5 +1,6 @@
 package com.novcloud.echo.playback.audio
 
+import com.novcloud.echo.playback.CrossfadeRules
 import kotlin.math.abs
 import kotlin.math.log10
 import org.json.JSONArray
@@ -17,11 +18,15 @@ data class AudioSettings(
     val preampDb: Float = 0f,
     val clipPrevention: Boolean = true,
     val fade: Boolean = true,
+    val crossfade: Boolean = false,
+    val crossfadeSeconds: Int = CrossfadeRules.DEFAULT_SECONDS,
+    val keepAlbumsGapless: Boolean = true,
 ) {
     fun toJson(): String = JSONObject()
         .put("eq", eqEnabled).put("preset", preset)
         .put("custom", JSONArray().apply { custom.forEach { put(JSONArray().put(it.hz).put(it.mb)) } })
         .put("bass", bassStrength).put("rg", gainMode.name).put("preamp", preampDb.toDouble()).put("clip", clipPrevention).put("fade", fade)
+        .put("xf", crossfade).put("xfSec", crossfadeSeconds).put("xfAlbum", keepAlbumsGapless)
         .toString()
 
     /** Device band levels (mB) for these settings, given the device's band centres and level range. */
@@ -45,6 +50,9 @@ data class AudioSettings(
                     preampDb = o.optDouble("preamp", 0.0).toFloat().coerceIn(-12f, 12f),
                     clipPrevention = o.optBoolean("clip", true),
                     fade = o.optBoolean("fade", true),
+                    crossfade = o.optBoolean("xf", false),
+                    crossfadeSeconds = o.optInt("xfSec", CrossfadeRules.DEFAULT_SECONDS).coerceIn(CrossfadeRules.MIN_SECONDS, CrossfadeRules.MAX_SECONDS),
+                    keepAlbumsGapless = o.optBoolean("xfAlbum", true),
                 )
             }.getOrDefault(AudioSettings())
         }

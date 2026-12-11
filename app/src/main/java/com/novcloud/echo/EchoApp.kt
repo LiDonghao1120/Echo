@@ -50,7 +50,7 @@ class AppContainer(app: Application) {
     val library = LibraryRepository(app, db, prefs, appScope)
     val lyrics = LyricsLoader(app, db)
     val artLibrary = com.novcloud.echo.data.ArtLibraryRepository(app, db, prefs, appScope, library)
-    val backup = BackupManager(app, db, prefs, library, artLibrary)
+    val backup = BackupManager(app, db, prefs, library, artLibrary) { audioFx.restored(it) }
     val player = PlayerConnection(app, library.library, appScope)
     val lyricsTree: StateFlow<String?> = prefs.lyricsTree.stateIn(appScope, SharingStarted.Eagerly, null)
     val coverStyle: StateFlow<com.novcloud.echo.data.CoverStyle> =

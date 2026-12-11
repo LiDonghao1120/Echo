@@ -127,6 +127,7 @@ class Prefs(private val context: Context) {
             coverStyle = p[K.coverStyle],
             scanIncluded = p[K.scanIncluded].orEmpty(), scanExcluded = p[K.scanExcluded].orEmpty(), scanTrees = p[K.scanTrees].orEmpty(),
             lyricsTree = p[K.lyricsTree],
+            audio = p[K.audioFx],
         )
     }
 
@@ -145,6 +146,7 @@ class Prefs(private val context: Context) {
         it[K.scanExcluded] = s.scanExcluded
         it[K.scanTrees] = s.scanTrees.filter(usable).toSet()
         put(K.lyricsTree, s.lyricsTree?.takeIf(usable))
+        put(K.audioFx, s.audio)
     }
 
     suspend fun saveQueue(q: SavedQueue) = edit {

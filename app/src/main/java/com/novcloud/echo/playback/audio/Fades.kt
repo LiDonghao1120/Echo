@@ -2,35 +2,59 @@ package com.novcloud.echo.playback.audio
 
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Player volume is shared by the sleep timer and fades; each owns one factor. */
-class VolumeMix(private val player: ExoPlayer) {
+/**
+ * Player volume is a product of factors, each with one owner: the sleep timer, play/pause/skip fades, audio focus
+ * ducking and the session's volume apply to every player; a crossfade sets each player's own gain.
+ */
+class VolumeMix {
     var sleep = 1f
         set(v) { field = v; apply() }
     var fade = 1f
         set(v) { field = v; apply() }
+    var duck = 1f
+        set(v) { field = v; apply() }
+    var user = 1f
+        set(v) { field = v.coerceIn(0f, 1f); apply() }
+
+    private val players = LinkedHashMap<Player, Float>()
+
+    fun gain(player: Player, gain: Float) {
+        players[player] = gain
+        player.volume = level(gain)
+    }
+
+    fun remove(player: Player) {
+        players.remove(player)
+    }
+
+    fun level(gain: Float): Float = level(sleep, fade, duck, user, gain)
 
     private fun apply() {
-        player.volume = (sleep * fade).coerceIn(0f, 1f)
+        players.forEach { (p, g) -> p.volume = level(g) }
+    }
+
+    companion object {
+        fun level(sleep: Float, fade: Float, duck: Float, user: Float, gain: Float): Float = (sleep * fade * duck * user * gain).coerceIn(0f, 1f)
     }
 }
 
 /**
  * The player the media session controls. When fades are on, user pause ramps the volume down before pausing,
  * play ramps it up from silence, and a skip dips out and back in around the jump. Natural track ends, audio
- * focus loss and becoming-noisy go straight to ExoPlayer and are never faded, so gapless playback and instant
- * unplug pauses are untouched.
+ * focus loss and becoming-noisy go straight to the players and are never faded, so gapless playback and instant
+ * unplug pauses are untouched. A skip during a crossfade only finishes the crossfade, so it is not dipped.
  */
 class FadingPlayer(
-    private val exo: ExoPlayer,
+    private val exo: Player,
     private val mix: VolumeMix,
     private val scope: CoroutineScope,
     private val enabled: () -> Boolean,
+    private val crossfading: () -> Boolean,
 ) : ForwardingPlayer(exo) {
     private var job: Job? = null
     private var pausing = false
@@ -84,7 +108,7 @@ class FadingPlayer(
     override fun seekTo(mediaItemIndex: Int, positionMs: Long) = around(mediaItemIndex != exo.currentMediaItemIndex) { super.seekTo(mediaItemIndex, positionMs) }
 
     private fun around(jump: Boolean = true, action: () -> Unit) {
-        if (!jump || !enabled() || !exo.isPlaying || pausing) {
+        if (!jump || !enabled() || !exo.isPlaying || pausing || crossfading()) {
             action()
             return
         }

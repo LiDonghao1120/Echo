@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import com.novcloud.echo.data.UNKNOWN
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
@@ -43,7 +44,9 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + DiagLog.handler("playback"))
     private var session: MediaSession? = null
-    private lateinit var player: ExoPlayer
+    private lateinit var xf: Crossfader
+    /** The session's player; ExoPlayer-only calls go to [Crossfader.exo], the player currently doing the work. */
+    private val player: Player get() = xf.player
     private lateinit var tracker: PlayTracker
     private var restored = false
     private val watchdog = PlaybackWatchdog()
@@ -53,37 +56,22 @@ class PlaybackService : MediaSessionService() {
     private var sleepJob: kotlinx.coroutines.Job? = null
 
     private val app get() = application as EchoApp
-    private val gain = GainProcessor()
-    private var gainSink: ReplayGainSink? = null
-    private var effects: EffectChain? = null
-    private lateinit var mix: VolumeMix
+    private val mix = VolumeMix()
     private lateinit var fading: FadingPlayer
     private lateinit var widget: WidgetSync
 
     override fun onCreate() {
         super.onCreate()
         val c = app.container
-        val renderers = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
-                val base = DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(gain))
-                    .build()
-                return ReplayGainSink(base, gain).also { gainSink = it }
-            }
-        }.forceDisableMediaCodecAsynchronousQueueing()
-        player = ExoPlayer.Builder(this, renderers)
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
-        player.setShuffleOrder(QueueOrder())
-        mix = VolumeMix(player)
-        fading = FadingPlayer(player, mix, scope) { c.audioFx.settings.value.fade }
+        xf = Crossfader(
+            this, scope, mix, ::newDeck,
+            settings = { c.audioFx.settings.value },
+            describe = ::describe,
+            sleepEndOfSong = { sleep.endOfItem },
+            heard = ::attachEffects,
+            released = ::releaseEffects,
+        )
+        fading = FadingPlayer(player, mix, scope, { c.audioFx.settings.value.fade }, { xf.crossfading })
         widget = WidgetSync(this, scope)
         val writer = PlayEventWriter(c.db.events(), c.appScope)
         tracker = PlayTracker(writer::write, { c.library.library.value.songById[it] })
@@ -107,8 +95,6 @@ class PlaybackService : MediaSessionService() {
                 if (state == Player.STATE_ENDED) tracker.onEnded()
                 syncWidget()
             }
-
-            override fun onAudioSessionIdChanged(audioSessionId: Int) = attachEffects(audioSessionId)
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleep.endOfItem) {
@@ -161,7 +147,7 @@ class PlaybackService : MediaSessionService() {
 
         active = this
         DiagLog.i(TAG, "service created")
-        attachEffects(player.audioSessionId)
+        xf.start()
         scope.launch {
             c.audioFx.awaitLoaded()
             c.audioFx.settings.collect { applyAudio(it) }
@@ -200,6 +186,7 @@ class PlaybackService : MediaSessionService() {
 
     /** stop() + prepare() releases the renderers and the source, so a hung decoder or read is rebuilt. */
     private fun recover(action: PlaybackWatchdog.Action, resume: Boolean) {
+        if (action != PlaybackWatchdog.Action.None) xf.endFade("recovery")
         when (action) {
             PlaybackWatchdog.Action.None -> return
             PlaybackWatchdog.Action.Reprepare -> {
@@ -242,7 +229,7 @@ class PlaybackService : MediaSessionService() {
     /** Play order and modes for a queue handed to the session by [Callback.onPlaybackResumption], applied once it lands. */
     private var resumed: Restored? = null
 
-    private fun currentOrder(): QueueOrder = player.shuffleOrder as? QueueOrder ?: QueueOrder.of(playOrder()) ?: QueueOrder(player.mediaItemCount)
+    private fun currentOrder(): QueueOrder = xf.exo.shuffleOrder as? QueueOrder ?: QueueOrder.of(playOrder()) ?: QueueOrder(player.mediaItemCount)
 
     private fun playOrder(): List<Int> {
         val t = player.currentTimeline
@@ -258,12 +245,12 @@ class PlaybackService : MediaSessionService() {
     private fun setOrder(order: QueueOrder) {
         if (order.length != player.mediaItemCount) return
         applyingOrder = true
-        try { player.setShuffleOrder(order) } finally { applyingOrder = false }
+        try { xf.exo.setShuffleOrder(order) } finally { applyingOrder = false }
     }
 
     /** A queue that replaced the old one while shuffle is on starts with the item the user picked. */
     private fun shuffleNewQueue() {
-        val order = player.shuffleOrder as? QueueOrder ?: return
+        val order = xf.exo.shuffleOrder as? QueueOrder ?: return
         if (!order.fresh || applyingOrder || !player.shuffleModeEnabled || player.mediaItemCount == 0) return
         setOrder(order.reshuffledFrom(player.currentMediaItemIndex))
     }
@@ -278,9 +265,9 @@ class PlaybackService : MediaSessionService() {
     private fun applyModes(r: Restored) {
         applyingOrder = true
         try {
-            r.order?.takeIf { it.length == player.mediaItemCount }?.let { player.setShuffleOrder(it) }
+            r.order?.takeIf { it.length == player.mediaItemCount }?.let { xf.exo.setShuffleOrder(it) }
             player.shuffleModeEnabled = r.saved.shuffle
-            if (r.saved.shuffle && r.order == null) player.setShuffleOrder(QueueOrder.startingWith(player.mediaItemCount, player.currentMediaItemIndex))
+            if (r.saved.shuffle && r.order == null) xf.exo.setShuffleOrder(QueueOrder.startingWith(player.mediaItemCount, player.currentMediaItemIndex))
             player.repeatMode = r.saved.repeat
         } finally {
             applyingOrder = false
@@ -328,7 +315,7 @@ class PlaybackService : MediaSessionService() {
         if (!restored) return
         val n = player.mediaItemCount
         val keys = (0 until n).mapNotNull { player.getMediaItemAt(it).songKey() }
-        val order = if (player.shuffleModeEnabled && keys.size == n) (player.shuffleOrder as? QueueOrder)?.toList() ?: playOrder() else emptyList()
+        val order = if (player.shuffleModeEnabled && keys.size == n) (xf.exo.shuffleOrder as? QueueOrder)?.toList() ?: playOrder() else emptyList()
         val q = SavedQueue(keys, player.currentMediaItemIndex, player.currentPosition, player.shuffleModeEnabled, player.repeatMode, order)
         app.container.appScope.launch { app.container.prefs.saveQueue(q) }
     }
@@ -337,11 +324,11 @@ class PlaybackService : MediaSessionService() {
         when {
             minutes == SleepState.END_OF_ITEM -> {
                 sleep.startEndOfItem()
-                player.pauseAtEndOfMediaItems = true
+                xf.exo.pauseAtEndOfMediaItems = true
             }
             minutes > 0 -> {
                 sleep.start(minutes)
-                player.pauseAtEndOfMediaItems = false
+                xf.exo.pauseAtEndOfMediaItems = false
             }
             else -> {
                 DiagLog.i(TAG, "sleep timer cancelled")
@@ -371,7 +358,7 @@ class PlaybackService : MediaSessionService() {
         sleep.cancel()
         sleepJob?.cancel()
         sleepJob = null
-        player.pauseAtEndOfMediaItems = false
+        xf.exo.pauseAtEndOfMediaItems = false
         mix.sleep = 1f
         publishSleep()
     }
@@ -380,19 +367,68 @@ class PlaybackService : MediaSessionService() {
         session?.setSessionExtras(sleep.state().toBundle())
     }
 
-    private fun attachEffects(sessionId: Int) {
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || effects?.session == sessionId) return
-        effects?.release()
+    private fun newDeck(): Deck {
+        var sink: ReplayGainSink? = null
+        val gain = GainProcessor()
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
+                val base = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(gain))
+                    .build()
+                return ReplayGainSink(base, gain).also { sink = it }
+            }
+        }.forceDisableMediaCodecAsynchronousQueueing()
+        val exo = ExoPlayer.Builder(this, renderers)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                false,
+            )
+            .setHandleAudioBecomingNoisy(false)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        exo.setShuffleOrder(QueueOrder())
+        val s = app.container.audioFx.settings.value
+        sink?.setSettings(s.gainMode, s.preampDb, s.clipPrevention)
+        return Deck(exo, sink)
+    }
+
+    private fun describe(item: MediaItem): CrossfadeRules.Track? {
+        val lib = app.container.library.library.value
+        val song = item.songId()?.let { lib.songById[it] }
+        if (song == null) {
+            val info = item.trackInfo() ?: return null
+            return CrossfadeRules.Track(info.album.takeUnless { it == UNKNOWN || it.isBlank() }?.let { "name:$it" }, 0, 0, true, info.durationMs)
+        }
+        val album = lib.albumById[song.albumId]
+        val albumKey = if (song.album == UNKNOWN || song.album.isBlank()) null else (album?.id ?: song.albumId).toString()
+        val lastOnDisc = album?.songs?.filter { it.disc == song.disc }?.maxOfOrNull { it.track }?.let { song.track >= it } ?: true
+        return CrossfadeRules.Track(albumKey, song.disc, song.track, lastOnDisc, song.durationMs)
+    }
+
+    /** Effects belong to each audible player's own session; the new chain takes the current settings. */
+    private fun attachEffects(deck: Deck) {
+        val sessionId = deck.exo.audioSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || deck.effects?.session == sessionId) return
+        deck.effects?.release()
         val chain = EffectChain(sessionId)
-        effects = chain
+        deck.effects = chain
         app.container.audioFx.publishCaps(chain.caps)
         chain.apply(app.container.audioFx.settings.value)
         DiagLog.i(TAG, "audio effects on session $sessionId: eq=${chain.caps.available} bands=${chain.caps.centersHz.size} bass=${chain.caps.bassBoost}")
     }
 
+    private fun releaseEffects(deck: Deck) {
+        deck.effects?.release()
+        deck.effects = null
+    }
+
     private fun applyAudio(s: AudioSettings) {
-        effects?.apply(s)
-        gainSink?.setSettings(s.gainMode, s.preampDb, s.clipPrevention)
+        xf.decks.forEach { d ->
+            d.effects?.apply(s)
+            d.sink?.setSettings(s.gainMode, s.preampDb, s.clipPrevention)
+        }
         if (!s.fade) mix.fade = 1f
     }
 
@@ -435,8 +471,6 @@ class PlaybackService : MediaSessionService() {
         saveQueue()
         tracker.flush()
         widget.stopped()
-        effects?.release()
-        effects = null
         session?.run {
             player.release()
             release()

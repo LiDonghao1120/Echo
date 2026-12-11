@@ -31,6 +31,7 @@ class BackupManager(
     private val prefs: Prefs,
     private val repo: LibraryRepository,
     private val artLibrary: ArtLibraryRepository,
+    private val audioRestored: (String?) -> Unit = {},
 ) {
     private val work get() = File(context.cacheDir, "backup")
 
@@ -108,6 +109,7 @@ class BackupManager(
             }
             val granted = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
             prefs.restoreSettings(final.settings) { it in granted }
+            audioRestored(final.settings.audio)
             val artists = restoreArt(pending, mode)
             if (mode == ImportMode.Replace) artLibrary.clearAll()
             val libraryAdded = artLibrary.restore(BackupMerge.libraryToAdd(if (mode == ImportMode.Merge) cur.library else emptyList(), pending.data.library), pending.artDir)

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.novcloud.echo.EchoApp
 import com.novcloud.echo.R
+import com.novcloud.echo.playback.CrossfadeRules
 import com.novcloud.echo.playback.audio.AudioSettings
 import com.novcloud.echo.playback.audio.Band
 import com.novcloud.echo.playback.audio.EqCaps
@@ -125,6 +126,27 @@ fun AudioEffectsScreen() {
             }
             Group(stringResource(R.string.fx_transitions)) {
                 SwitchRow(stringResource(R.string.fx_fade), s.fade) { v -> fx.update { it.copy(fade = v) } }
+                Rule()
+                SwitchRow(stringResource(R.string.fx_crossfade), s.crossfade, summary = stringResource(R.string.fx_crossfade_summary)) { v ->
+                    fx.update { it.copy(crossfade = v) }
+                }
+                val xf by animateFloatAsState(if (s.crossfade) 1f else 0.4f, tween(220), label = "xf")
+                Column(Modifier.alpha(xf)) {
+                    Rule()
+                    Text(stringResource(R.string.fx_crossfade_length), Modifier.padding(start = 16.dp, top = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                    LevelSlider(
+                        value = s.crossfadeSeconds.toFloat(),
+                        range = CrossfadeRules.MIN_SECONDS.toFloat()..CrossfadeRules.MAX_SECONDS.toFloat(),
+                        steps = CrossfadeRules.MAX_SECONDS - CrossfadeRules.MIN_SECONDS - 1,
+                        enabled = s.crossfade,
+                        label = stringResource(R.string.seconds_short, s.crossfadeSeconds),
+                    ) { v -> fx.update { it.copy(crossfadeSeconds = v.roundToInt().coerceIn(CrossfadeRules.MIN_SECONDS, CrossfadeRules.MAX_SECONDS)) } }
+                    Rule()
+                    SwitchRow(
+                        stringResource(R.string.fx_gapless_albums), s.keepAlbumsGapless, enabled = s.crossfade,
+                        summary = stringResource(R.string.fx_gapless_albums_summary),
+                    ) { v -> fx.update { it.copy(keepAlbumsGapless = v) } }
+                }
             }
         }
         CollapsingTopBar(stringResource(R.string.audio_effects), collapse)
@@ -132,12 +154,16 @@ fun AudioEffectsScreen() {
 }
 
 @Composable
-private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean = true, summary: String? = null, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled) { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = if (summary != null) 10.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (summary != null) Text(summary, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = palette.muted)
+        }
         Switch(checked, onChange, enabled = enabled)
     }
 }

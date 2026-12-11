@@ -249,6 +249,11 @@
     <string name="fx_prevent_clipping">Prevent clipping</string>
     <string name="fx_transitions">Transitions</string>
     <string name="fx_fade">Fade in and out on play, pause and skip</string>
+    <string name="fx_crossfade">Crossfade</string>
+    <string name="fx_crossfade_summary">As a song ends, it fades out while the next one fades in</string>
+    <string name="fx_crossfade_length">Crossfade length</string>
+    <string name="fx_gapless_albums">Keep album tracks gapless</string>
+    <string name="fx_gapless_albums_summary">Consecutive tracks of one album play straight on, so live and mixed albums stay seamless</string>
     <string name="eq_flat">Flat</string>
     <string name="eq_bass">Bass</string>
     <string name="eq_vocal">Vocal</string>

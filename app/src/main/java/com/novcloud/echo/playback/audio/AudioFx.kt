@@ -68,6 +68,13 @@ class AudioFx(
         }
     }
 
+    /** A backup restore already wrote [json] to the store; the live settings follow it. */
+    fun restored(json: String?) {
+        saveJob?.cancel()
+        _settings.value = AudioSettings.fromJson(json)
+        _loaded.value = true
+    }
+
     fun publishCaps(c: EqCaps) {
         _caps.value = c
     }

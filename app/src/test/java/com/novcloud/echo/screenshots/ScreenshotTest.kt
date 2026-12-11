@@ -403,6 +403,7 @@ abstract class ScreenshotBase {
             com.novcloud.echo.playback.audio.AudioSettings(
                 eqEnabled = true, preset = "rock", bassStrength = 400,
                 gainMode = com.novcloud.echo.playback.audio.GainMode.Track, preampDb = 2f,
+                crossfade = true, crossfadeSeconds = 6,
             )
         }
     }
@@ -551,7 +552,7 @@ class ScreenshotTest : ScreenshotBase() {
 
     @Test fun effects_dark() {
         primeEffects()
-        app("effects_dark", route = "settings/effects", tall = 1400)
+        app("effects_dark", route = "settings/effects", tall = 1900)
     }
 
     @Test fun effects_light() {

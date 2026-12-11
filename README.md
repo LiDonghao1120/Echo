@@ -103,6 +103,7 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 - **Bass boost** on phones that support it.
 - **ReplayGain**: even out loudness by track or by album from `REPLAYGAIN_*` tags (ID3, Vorbis comments, MP4, Opus R128), with a preamp and clipping prevention. Gapless albums stay gapless.
 - **Fades**: a short fade in and out on play, pause and skip, which you can turn off.
+- **Crossfade**: off by default. Turn it on and each song fades out as the next fades in, over 1–12 seconds (5 by default), with equal-power curves so the loudness holds steady. Consecutive tracks of one album still play gapless unless you say otherwise, and pressing next during a fade just finishes it.
 - Settings → Audio effects, or from the menu in Now Playing.
 
 ### Home screen widget

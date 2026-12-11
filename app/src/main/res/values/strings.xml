@@ -249,6 +249,11 @@
     <string name="fx_prevent_clipping">防止削波</string>
     <string name="fx_transitions">过渡</string>
     <string name="fx_fade">播放、暂停和切歌时淡入淡出</string>
+    <string name="fx_crossfade">交叉淡化</string>
+    <string name="fx_crossfade_summary">一首歌临近结束时淡出，下一首同时淡入</string>
+    <string name="fx_crossfade_length">淡化时长</string>
+    <string name="fx_gapless_albums">同专辑连续曲目保持无缝</string>
+    <string name="fx_gapless_albums_summary">按顺序播放同一张专辑时不做淡化，现场与连续混音专辑不中断</string>
     <string name="eq_flat">标准</string>
     <string name="eq_bass">低音</string>
     <string name="eq_vocal">人声</string>

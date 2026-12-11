@@ -31,6 +31,8 @@ data class BackupSettings(
     val artAutoApply: Boolean? = null,
     val artSyncFromArtist: Boolean? = null,
     val coverStyle: String? = null,
+    /** Audio effects, ReplayGain and transition settings as [com.novcloud.echo.playback.audio.AudioSettings] JSON. */
+    val audio: String? = null,
 )
 
 /**
@@ -173,6 +175,7 @@ object BackupCodec {
             s.artSyncFromArtist?.let { put("artSyncFromArtist", it) }
             s.coverStyle?.let { put("coverStyle", it) }
             s.lyricsTree?.let { put("lyricsTree", it) }
+            s.audio?.let { a -> runCatching { JSONObject(a) }.getOrNull()?.let { put("audio", it) } }
             put("scanIncluded", JSONArray(s.scanIncluded.sorted()))
             put("scanExcluded", JSONArray(s.scanExcluded.sorted()))
             put("scanTrees", JSONArray(s.scanTrees.sorted()))
@@ -253,6 +256,7 @@ object BackupCodec {
                 scanExcluded = s.optJSONArray("scanExcluded").strings(),
                 scanTrees = s.optJSONArray("scanTrees").strings(),
                 lyricsTree = s.strOrNull("lyricsTree"),
+                audio = s.optJSONObject("audio")?.let { com.novcloud.echo.playback.audio.AudioSettings.fromJson(it.toString()).toJson() },
             ),
             artists = d.optJSONArray("artists").objects().map { BackupArtist(it.getString("name"), it.strOrNull("poster"), it.strOrNull("logo"), it.optString("posterAuto"), it.optString("logoAuto")) },
             lyrics = d.optJSONArray("lyrics").objects().map {
@@ -328,6 +332,7 @@ object BackupMerge {
                 scanTrees = cs.scanTrees + ins.scanTrees,
                 lyricsTree = cs.lyricsTree ?: ins.lyricsTree,
                 coverStyle = cs.coverStyle ?: ins.coverStyle,
+                audio = cs.audio ?: ins.audio,
             ),
             artists = artists.values.toList(),
             lyrics = cur.lyrics + inc.lyrics.filter { lyricKeys.add(it.songKey) },
