@@ -128,6 +128,7 @@ class Crossfader(
             return IDLE_MS
         }
         pending?.takeIf { it.key != key }?.let { dropPending("next song changed") }
+        if (abandoned != null && abandoned != key) abandoned = null
         if (key == abandoned) return IDLE_MS
         if (p.playbackState != Player.STATE_READY || !p.playWhenReady) return IDLE_MS
         val remaining = duration - p.currentPosition
