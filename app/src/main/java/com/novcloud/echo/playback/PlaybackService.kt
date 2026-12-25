@@ -15,9 +15,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.novcloud.echo.data.UNKNOWN
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -41,9 +45,10 @@ import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + DiagLog.handler("playback"))
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val car by lazy { CarLibrary(this) }
     private lateinit var xf: Crossfader
     /** The session's player; ExoPlayer-only calls go to [Crossfader.exo], the player currently doing the work. */
     private val player: Player get() = xf.player
@@ -140,9 +145,8 @@ class PlaybackService : MediaSessionService() {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, QueuePlayer(fading, ::keepAppendedLast))
+        session = MediaLibrarySession.Builder(this, QueuePlayer(fading, ::keepAppendedLast), Callback())
             .setSessionActivity(open)
-            .setCallback(Callback())
             .build()
 
         active = this
@@ -456,7 +460,7 @@ class PlaybackService : MediaSessionService() {
         return true
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
@@ -503,7 +507,63 @@ class PlaybackService : MediaSessionService() {
         runCatching { onUpdateNotification(s, engaged) }.onFailure { DiagLog.w(TAG, "notification refresh failed", it) }
     }
 
-    private inner class Callback : MediaSession.Callback {
+    private inner class Callback : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            car.grant(browser)
+            return Futures.immediateFuture(LibraryResult.ofItem(car.item(CarBrowse.root(car.titles())), params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> = scope.future {
+            car.grant(browser)
+            val rows = DiagLog.guard("car browse $parentId") { car.off { CarBrowse.children(parentId, car.source(), car.titles()) } }
+            if (rows == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            else LibraryResult.ofItemList(CarBrowse.page(rows, page, pageSize).map(car::item), params)
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            val node = DiagLog.guard("car item $mediaId") { car.off { CarBrowse.item(mediaId, car.source(), car.titles()) } }
+            if (node == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE) else LibraryResult.ofItem(car.item(node), null)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = scope.future {
+            car.grant(browser)
+            val count = DiagLog.guard("car search") { car.off { CarBrowse.search(query, car.source()).size } } ?: 0
+            session.notifySearchResultChanged(browser, query, count, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> = scope.future {
+            val rows = DiagLog.guard("car search") { car.off { CarBrowse.search(query, car.source()) } }.orEmpty()
+            LibraryResult.ofItemList(CarBrowse.page(rows, page, pageSize).map(car::item), params)
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -518,7 +578,10 @@ class PlaybackService : MediaSessionService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             restored = true
-            MediaSession.MediaItemsWithStartPosition(resolve(mediaItems), startIndex, startPositionMs)
+            val pick = mediaItems.singleOrNull()?.takeIf { it.localConfiguration == null && it.mediaId.startsWith(CarBrowse.ROOT) }
+            val queue = pick?.let { DiagLog.guard("car play ${it.mediaId}") { car.off { CarBrowse.queueFor(it.mediaId, car.source()) } } }
+            if (queue != null) MediaSession.MediaItemsWithStartPosition(queue.first.map { it.toMediaItem() }, queue.second, 0)
+            else MediaSession.MediaItemsWithStartPosition(resolve(mediaItems), startIndex, startPositionMs)
         }
 
         override fun onPlaybackResumption(
@@ -569,7 +632,8 @@ class PlaybackService : MediaSessionService() {
             if (items.all { it.localConfiguration != null }) return items
             val lib = app.container.library.awaitLoaded()
             return items.mapNotNull { item ->
-                if (item.localConfiguration != null) item else item.songId()?.let { lib.songById[it]?.toMediaItem() }
+                if (item.localConfiguration != null) item
+                else (item.songId() ?: CarBrowse.parseSong(item.mediaId)?.second)?.let { lib.songById[it]?.toMediaItem() }
             }
         }
     }
