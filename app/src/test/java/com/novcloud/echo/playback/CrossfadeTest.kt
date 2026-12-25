@@ -131,4 +131,60 @@ class CrossfadeTest {
         assertEquals(CrossfadeRules.MAX_SECONDS, AudioSettings.fromJson("""{"xf":true,"xfSec":40}""").crossfadeSeconds)
         assertEquals(CrossfadeRules.MIN_SECONDS, AudioSettings.fromJson("""{"xf":true,"xfSec":0}""").crossfadeSeconds)
     }
+
+    @Test fun twoLoudSongsAreKeptUnderFullScaleThroughTheWholeOverlap() {
+        var lowest = 1f
+        for (i in 0..100) {
+            val p = i / 100f
+            val a = CrossfadeRules.outgoingGain(p)
+            val b = CrossfadeRules.incomingGain(p)
+            val h = CrossfadeRules.headroom(a, b, 1f, 1f)
+            assertTrue("sum at $p", (a + b) * h <= 1f + 1e-5f)
+            assertTrue(h in 0f..1f)
+            lowest = minOf(lowest, h)
+        }
+        assertEquals(1f, CrossfadeRules.headroom(1f, 0f, 1f, 1f), 0f)
+        assertEquals(1f, CrossfadeRules.headroom(0f, 1f, 1f, 1f), 0f)
+        assertTrue(lowest < 0.75f)
+    }
+
+    @Test fun quietPairsKeepTheEqualPowerCurve() {
+        for (i in 0..100) {
+            val p = i / 100f
+            assertEquals(1f, CrossfadeRules.headroom(CrossfadeRules.outgoingGain(p), CrossfadeRules.incomingGain(p), 0.5f, 0.6f), 0f)
+        }
+    }
+
+    @Test fun theKneeIsSoftAndOnlyBendsAboveIt() {
+        assertEquals(1f, CrossfadeRules.headroom(0.5f, 0.4f, 1f, 1f), 0f)
+        val justOver = CrossfadeRules.headroom(0.5f, 0.45f, 1f, 1f)
+        assertTrue(justOver < 1f && justOver > 0.97f)
+        var last = Float.MAX_VALUE
+        for (k in 0..30) {
+            val sum = 0.9f + k * 0.03f
+            val h = CrossfadeRules.headroom(sum / 2, sum / 2, 1f, 1f)
+            val out = sum * h
+            assertTrue(out <= 1f)
+            assertTrue(h <= last)
+            last = h
+        }
+        assertEquals(1f, CrossfadeRules.headroom(0f, 0f, 0f, 0f), 0f)
+    }
+
+    @Test fun headroomDropsAtOnceAndRecoversSlowly() {
+        assertEquals(0.6f, CrossfadeRules.smoothHeadroom(1f, 0.6f), 0f)
+        assertEquals(0.62f, CrossfadeRules.smoothHeadroom(0.6f, 1f), 1e-6f)
+        assertEquals(0.61f, CrossfadeRules.smoothHeadroom(0.6f, 0.61f), 1e-6f)
+        var h = 0.5f
+        var steps = 0
+        while (h < 1f) { h = CrossfadeRules.smoothHeadroom(h, 1f); steps++ }
+        assertTrue(steps in 25..26)
+    }
+
+    @Test fun thePeakMeterRisesAtOnceAndFallsOverItsRelease() {
+        assertEquals(0.8f, com.novcloud.echo.playback.audio.PeakMeter.next(0.1f, 0.8f, 441, 44_100), 0f)
+        val afterRelease = com.novcloud.echo.playback.audio.PeakMeter.next(1f, 0f, (44_100 * com.novcloud.echo.playback.audio.PeakMeter.PEAK_RELEASE_S).toInt(), 44_100)
+        assertEquals(kotlin.math.exp(-1.0).toFloat(), afterRelease, 1e-3f)
+        assertEquals(0.5f, com.novcloud.echo.playback.audio.PeakMeter.next(0.5f, 0.2f, 0, 44_100), 0f)
+    }
 }

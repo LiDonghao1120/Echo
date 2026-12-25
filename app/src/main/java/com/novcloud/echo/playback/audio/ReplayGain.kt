@@ -73,9 +73,14 @@ object ReplayGain {
     }
 }
 
-/** Multiplies 16-bit or float PCM by [gain]; 16-bit output is saturated rather than wrapped. Other encodings pass through. */
+/**
+ * Multiplies 16-bit or float PCM by [gain]; 16-bit output is saturated rather than wrapped. Other encodings pass through.
+ * [peak] meters the output (full scale 1, holding through gaps in input and falling over [PEAK_RELEASE_S]) for the crossfade's headroom.
+ */
 class GainProcessor : BaseAudioProcessor() {
     @Volatile var gain = 1f
+    @Volatile var peak = 0f
+        private set
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) inputAudioFormat
@@ -87,16 +92,45 @@ class GainProcessor : BaseAudioProcessor() {
         val out = replaceOutputBuffer(n)
         val g = gain
         val src = inputBuffer.order(ByteOrder.nativeOrder())
+        var top = 0f
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
-            if (g == 1f) out.put(src) else while (src.remaining() >= 2) {
+            var m = 0
+            while (src.remaining() >= 2) {
                 val v = (src.short * g).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                if (v > m) m = v else if (-v > m) m = -v
                 out.putShort(v.toShort())
             }
+            top = m / 32768f
         } else {
-            if (g == 1f) out.put(src) else while (src.remaining() >= 4) out.putFloat((src.float * g).coerceIn(-1f, 1f))
+            while (src.remaining() >= 4) {
+                val v = if (g == 1f) src.float else (src.float * g).coerceIn(-1f, 1f)
+                if (v > top) top = v else if (-v > top) top = -v
+                out.putFloat(v)
+            }
         }
         if (src.hasRemaining()) out.put(src)
         out.flip()
+        val frames = n / inputAudioFormat.bytesPerFrame.coerceAtLeast(1)
+        peak = PeakMeter.next(peak, top, frames, inputAudioFormat.sampleRate)
+    }
+
+    override fun onFlush() {
+        peak = 0f
+    }
+
+    override fun onReset() {
+        peak = 0f
+    }
+}
+
+object PeakMeter {
+    const val PEAK_RELEASE_S = 0.4
+
+    /** The meter after a buffer of [frames] at [sampleRate] whose largest sample was [bufferPeak]: rises at once, falls exponentially. */
+    fun next(previous: Float, bufferPeak: Float, frames: Int, sampleRate: Int): Float {
+        if (sampleRate <= 0 || frames <= 0) return maxOf(previous, bufferPeak)
+        val fall = kotlin.math.exp(-(frames.toDouble() / sampleRate) / PEAK_RELEASE_S).toFloat()
+        return maxOf(bufferPeak, previous * fall)
     }
 }
 
@@ -116,6 +150,9 @@ class ReplayGainSink(sink: AudioSink, private val processor: GainProcessor) : Fo
         update()
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
+
+    /** The recent peak of what this player sends to its AudioTrack, after ReplayGain. */
+    val peak: Float get() = processor.peak
 
     fun setSettings(mode: GainMode, preampDb: Float, clipPrevention: Boolean) {
         this.mode = mode

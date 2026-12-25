@@ -3,6 +3,7 @@ package com.novcloud.echo.playback
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.tanh
 
 /**
  * When one song should crossfade into the next, kept free of the player.
@@ -82,6 +83,38 @@ object CrossfadeRules {
     fun outgoingGain(progress: Float): Float = cos(progress.coerceIn(0f, 1f) * (PI / 2).toFloat()).coerceIn(0f, 1f)
 
     fun incomingGain(progress: Float): Float = sin(progress.coerceIn(0f, 1f) * (PI / 2).toFloat()).coerceIn(0f, 1f)
+
+    /** Below this the summed peaks of the two songs are left alone; above it they are bent softly towards full scale. */
+    const val LIMIT_KNEE = 0.9f
+
+    /** How far the overlap's headroom may recover per [RAMP_STEP_MS], so loud passages do not pump. */
+    const val HEADROOM_RECOVERY = 0.02f
+
+    const val RAMP_STEP_MS = 20L
+
+    /**
+     * The factor both players' gains are multiplied by during an overlap so the two songs together stay under full scale.
+     *
+     * The songs play on separate AudioTracks that the system mixes, so there is no point where the summed samples can be
+     * limited. Each player meters its own output instead ([outPeak], [inPeak]: recent peak, 0..1+, after ReplayGain), and the
+     * worst case of the mix is the gains times those peaks added up. Under [LIMIT_KNEE] (or under what the louder song reaches
+     * alone, which is how it always plays) nothing changes; above it a tanh knee keeps the sum below 1. Quiet pairs therefore
+     * keep the full equal-power curve, and only two loud songs are turned down, and only while both are heard.
+     */
+    fun headroom(outGain: Float, inGain: Float, outPeak: Float, inPeak: Float): Float {
+        val a = outGain * outPeak.coerceAtLeast(0f)
+        val b = inGain * inPeak.coerceAtLeast(0f)
+        val sum = a + b
+        val threshold = maxOf(LIMIT_KNEE, minOf(1f, maxOf(a, b)))
+        if (sum <= threshold || sum <= 0f) return 1f
+        val room = 1f - threshold
+        val limited = if (room <= 0f) 1f else threshold + room * tanh((sum - threshold) / room)
+        return (limited / sum).coerceIn(0f, 1f)
+    }
+
+    /** Headroom follows a drop at once and recovers by at most [HEADROOM_RECOVERY] per step. */
+    fun smoothHeadroom(previous: Float, target: Float): Float =
+        if (target <= previous) target else minOf(target, previous + HEADROOM_RECOVERY)
 
     /**
      * Fade progress [elapsedMs] into a fade of [lengthMs]; after a hurry at [hurriedAtMs] (with the progress it had

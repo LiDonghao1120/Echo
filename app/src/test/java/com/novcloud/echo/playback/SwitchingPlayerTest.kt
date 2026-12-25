@@ -114,4 +114,45 @@ class SwitchingPlayerTest {
         idle()
         assertEquals(0, heard.volumes)
     }
+
+    @Test fun positionAndDurationMoveToTheIncomingSongTogether() {
+        fun timed(index: Int, positionMs: Long) = Fake(listOf("1", "2"), index).apply {
+            change {
+                it.setPlaylist(
+                    listOf("1" to 240_000_000L, "2" to 180_000_000L).map { (id, us) ->
+                        MediaItemData.Builder(id).setMediaItem(MediaItem.Builder().setMediaId(id).build()).setDurationUs(us).build()
+                    },
+                ).setCurrentMediaItemIndex(index).setContentPositionMs(positionMs)
+            }
+        }
+        val a = timed(0, 237_000)
+        val b = timed(1, 1_200)
+        idle()
+        val facade = SwitchingPlayer(a)
+        assertEquals(240_000, facade.duration)
+        val seen = ArrayList<String>()
+        facade.addListener(object : Player.Listener {
+            fun note(at: String) {
+                seen += "$at ${facade.currentMediaItem?.mediaId} ${facade.currentPosition} ${facade.duration}"
+            }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = note("timeline")
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                assertEquals(237_000, oldPosition.positionMs)
+                assertEquals("1", oldPosition.mediaItem?.mediaId)
+                assertEquals(1_200, newPosition.positionMs)
+                assertEquals("2", newPosition.mediaItem?.mediaId)
+                note("discontinuity")
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = note("transition")
+        })
+        facade.switchTo(b)
+        idle()
+        assertEquals(3, seen.size)
+        seen.forEach { line ->
+            val (_, id, position, duration) = line.split(' ')
+            assertEquals(line, "2", id)
+            assertTrue(line, position.toLong() in 1_200L..2_000L)
+            assertEquals(line, 180_000L, duration.toLong())
+        }
+    }
 }

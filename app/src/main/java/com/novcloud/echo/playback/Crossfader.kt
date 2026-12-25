@@ -180,7 +180,9 @@ class Crossfader(
         newExo.playbackParameters = oldExo.playbackParameters
 
         pd.deck.audible = true
+        val attachStart = SystemClock.elapsedRealtimeNanos()
         heard(pd.deck)
+        val attachMs = (SystemClock.elapsedRealtimeNanos() - attachStart) / 1_000_000.0
         mix.gain(newExo, 0f)
         newExo.play()
         primary = pd.deck
@@ -197,22 +199,36 @@ class Crossfader(
         DiagLog.i(
             TAG,
             "handoff to ${newExo.currentMediaItem?.mediaId}: fade $lengthMs ms, prepared in ${if (pd.readyAt >= 0) pd.readyAt - pd.requestedAt else -1} ms, " +
-                "outgoing at ${oldExo.currentPosition}/${oldExo.duration} ms, sessions ${oldExo.audioSessionId} -> ${newExo.audioSessionId}",
+                "outgoing at ${oldExo.currentPosition}/${oldExo.duration} ms, sessions ${oldExo.audioSessionId} -> ${newExo.audioSessionId}, " +
+                if (newExo.audioSessionId == C.AUDIO_SESSION_ID_UNSET) "effects wait for the session" else "effects attached in ${"%.1f".format(java.util.Locale.ROOT, attachMs)} ms",
         )
         o.job = scope.launch {
             var logged = false
+            var headroom = 1f
+            var lowest = 1f
             while (isActive) {
                 val p = CrossfadeRules.progress(now() - o.startedAt, o.lengthMs, o.hurriedAt, o.hurriedFrom)
                 o.progress = p
-                mix.gain(o.outgoing.exo, CrossfadeRules.outgoingGain(p))
-                mix.gain(o.incoming.exo, CrossfadeRules.incomingGain(p))
+                val a = CrossfadeRules.outgoingGain(p)
+                val b = CrossfadeRules.incomingGain(p)
+                val target = if (p >= 1f) 1f else CrossfadeRules.headroom(a, b, o.outgoing.sink?.peak ?: 1f, o.incoming.sink?.peak ?: 1f)
+                headroom = CrossfadeRules.smoothHeadroom(headroom, target)
+                lowest = minOf(lowest, headroom)
+                mix.gain(o.outgoing.exo, a * headroom)
+                mix.gain(o.incoming.exo, b * headroom)
                 if (!logged && p >= 0.5f) {
                     logged = true
-                    DiagLog.i(TAG, "mid-fade: outgoing ${o.outgoing.exo.currentPosition} ms, incoming ${o.incoming.exo.currentPosition} ms")
+                    DiagLog.i(
+                        TAG,
+                        "mid-fade: outgoing ${o.outgoing.exo.currentPosition} ms peak ${"%.2f".format(java.util.Locale.ROOT, o.outgoing.sink?.peak ?: -1f)}, " +
+                            "incoming ${o.incoming.exo.currentPosition} ms peak ${"%.2f".format(java.util.Locale.ROOT, o.incoming.sink?.peak ?: -1f)}, " +
+                            "headroom ${"%.2f".format(java.util.Locale.ROOT, headroom)}",
+                    )
                 }
-                if (p >= 1f) break
+                if (p >= 1f && headroom >= 1f) break
                 delay(RAMP_STEP_MS)
             }
+            if (lowest < 1f) DiagLog.i(TAG, "overlap limited to ${"%.2f".format(java.util.Locale.ROOT, lowest)} at the loudest")
             finish(o, "complete")
         }
     }
@@ -260,7 +276,14 @@ class Crossfader(
     private fun watch(deck: Deck) {
         deck.exo.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (deck.audible) heard(deck)
+                if (!deck.audible) return
+                val start = SystemClock.elapsedRealtimeNanos()
+                heard(deck)
+                val o = overlap
+                if (o?.incoming === deck) {
+                    val ms = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0
+                    DiagLog.i(TAG, "incoming session $audioSessionId: effects attached in ${"%.1f".format(java.util.Locale.ROOT, ms)} ms, ${now() - o.startedAt} ms into the fade")
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -417,7 +440,7 @@ class Crossfader(
         const val TAG = "EchoFade"
         const val IDLE_MS = 500L
         const val MIN_WAIT_MS = 20L
-        const val RAMP_STEP_MS = 20L
+        const val RAMP_STEP_MS = CrossfadeRules.RAMP_STEP_MS
         /** Later than this before the end, a fade that has not started gives way to the ordinary transition. */
         const val LAST_CHANCE_MS = 250L
     }
