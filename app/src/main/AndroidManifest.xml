@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <queries>
+        <intent><action android:name="com.novcloud.life.action.RECORD" /></intent>
+        <intent><action android:name="com.novcloud.link.action.OPEN" /></intent>
+        <intent><action android:name="com.novcloud.link.action.PICK" /></intent>
+    </queries>
+
     <application
         android:name=".EchoApp"
         android:allowBackup="true"

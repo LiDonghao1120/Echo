@@ -93,6 +93,7 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 - **New and edited songs show up on their own**, no rescan needed: Android's media index is watched while the app is open, and added folders are checked when you come back to Echo (a quick look each time, a full pass every few hours). Tags or lyrics you fix in another app are picked up too. Nothing runs while Echo is in the background.
 - **Scan folders**: add folders with the system picker, including ones Android's media index skips, and include or exclude any folder on the device. Ignore tracks shorter than a set length. Duplicates are removed.
 - Favourites, playlists and listening history follow your files: they are tied to each file's path, and a song that was moved or renamed is found again by its tags.
+- **Log to JiWei**: with the JiWei journal app installed, a song's long-press menu gets “Log to JiWei…”, which adds “听：title — artist” to today's diary there once you confirm it in JiWei. Without JiWei the row isn't shown.
 
 ### Backup and diagnostics
 - **Backup**: export favourites, playlists, listening history, settings, scan folder rules, lyric offsets and picked lyric files, artist posters and wordmarks, and the artwork library to one file you save wherever you like. When importing, choose to merge with what's on the phone or replace it.

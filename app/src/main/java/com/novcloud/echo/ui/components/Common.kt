@@ -96,6 +96,7 @@ class AppActions(
     val collapsePlayer: () -> Unit,
     private val isPlayerOpen: () -> Boolean = { false },
     private val scope: CoroutineScope? = null,
+    val logToJiWei: (Song) -> Unit = {},
 ) {
     var motion by mutableStateOf(NavMotion.Push)
 

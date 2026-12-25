@@ -1,6 +1,10 @@
 package com.novcloud.echo.ui
 
+import android.app.Activity
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -77,6 +81,7 @@ import androidx.navigation.navArgument
 import com.novcloud.echo.EchoApp
 import com.novcloud.echo.R
 import com.novcloud.echo.data.Song
+import com.novcloud.echo.link.JiWeiLink
 import com.novcloud.echo.ui.components.AppActions
 import com.novcloud.echo.ui.components.LocalActions
 import com.novcloud.echo.ui.components.LocalBottomInset
@@ -126,10 +131,16 @@ fun AppRoot(
     LaunchedEffect(openTick) { if (openTick > 0 && container.player.state.value.song != null) expanded = true }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val jiwei = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        com.novcloud.echo.diag.DiagLog.i("EchoJiWei", "result ${r.resultCode}")
+        if (r.resultCode == Activity.RESULT_OK) Toast.makeText(context, R.string.jiwei_logged, Toast.LENGTH_SHORT).show()
+    }
     val actions = remember(nav) {
         AppActions(
             nav, container.player, container.library, container.home, { s, c -> menuFor = s to c }, { expanded = true }, { expanded = false },
             isPlayerOpen = { expanded }, scope = scope,
+            logToJiWei = { s -> JiWeiLink.launch(context, s) { jiwei.launch(it) } },
         )
     }
     val hasSong = playerState.song != null
