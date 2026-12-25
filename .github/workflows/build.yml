@@ -150,7 +150,7 @@ jobs:
       # Keep the jar between runs, and fetch it up front with retries when the cache is cold.
       - name: Robolectric version
         id: robo
-        run: echo "version=$(grep '^robolectric = ' gradle/libs.versions.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(grep -m1 '^robolectric = "' gradle/libs.versions.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Robolectric android-all
         id: robo-cache
