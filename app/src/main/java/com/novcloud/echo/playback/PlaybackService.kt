@@ -593,8 +593,14 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             restored = true
-            val pick = mediaItems.singleOrNull()?.takeIf { it.localConfiguration == null && it.mediaId.startsWith(CarBrowse.ROOT) }
-            val queue = pick?.let { DiagLog.guard("car play ${it.mediaId}") { car.off { CarBrowse.queueFor(it.mediaId, car.source()) } } }
+            val single = mediaItems.singleOrNull()?.takeIf { it.localConfiguration == null }
+            val pick = single?.takeIf { it.mediaId.startsWith(CarBrowse.ROOT) }
+            val spoken = single?.requestMetadata?.searchQuery?.toString()?.takeIf { it.isNotBlank() && single.mediaId.isEmpty() }
+            val queue = when {
+                pick != null -> DiagLog.guard("car play ${pick.mediaId}") { car.off { CarBrowse.queueFor(pick.mediaId, car.source()) } }
+                spoken != null -> DiagLog.guard("play from search") { car.off { CarBrowse.search(spoken, car.source()).mapNotNull { it.song }.takeIf { it.isNotEmpty() }?.let { it to 0 } } }
+                else -> null
+            }
             if (queue != null) MediaSession.MediaItemsWithStartPosition(queue.first.map { it.toMediaItem() }, queue.second, 0)
             else MediaSession.MediaItemsWithStartPosition(resolve(mediaItems), startIndex, startPositionMs)
         }
