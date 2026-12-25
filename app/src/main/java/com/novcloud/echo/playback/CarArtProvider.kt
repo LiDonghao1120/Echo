@@ -56,7 +56,7 @@ class CarArtProvider : ContentProvider() {
                 ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
             }
         } ?: return false
-        val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
+        val tmp = File(file.parentFile, "${file.name}.${android.os.Process.myTid()}.tmp")
         tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
         return tmp.renameTo(file)
     }

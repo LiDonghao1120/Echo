@@ -385,8 +385,7 @@ internal object ApeTag {
             if (k >= items.size || size < 0 || k + 1 + size > items.size) break
             val key = String(items, i + 8, k - i - 8, Charsets.ISO_8859_1)
             if (flags and 6 == 0L && (key.startsWith("REPLAYGAIN_", ignoreCase = true) || key.startsWith("R128_", ignoreCase = true))) {
-                @Suppress("DEPRECATION")
-                out += androidx.media3.extractor.metadata.flac.VorbisComment(key.uppercase(), String(items, k + 1, size, Charsets.UTF_8))
+                out += androidx.media3.extractor.metadata.vorbis.VorbisComment(key.uppercase(), String(items, k + 1, size, Charsets.UTF_8))
             }
             i = k + 1 + size
         }

@@ -270,8 +270,7 @@ class AsfInfo(
                     p += 4
                     if (p + valueLen > end) return
                     if (type == 0 && (name.startsWith("REPLAYGAIN_", ignoreCase = true) || name.startsWith("R128_", ignoreCase = true))) {
-                        @Suppress("DEPRECATION")
-                        gains += androidx.media3.extractor.metadata.flac.VorbisComment(name.uppercase(), utf16(h, p, valueLen))
+                        gains += androidx.media3.extractor.metadata.vorbis.VorbisComment(name.uppercase(), utf16(h, p, valueLen))
                     }
                     p += valueLen
                 }
