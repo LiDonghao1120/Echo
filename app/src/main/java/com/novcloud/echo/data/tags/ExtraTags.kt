@@ -105,8 +105,8 @@ class ExtraTags(private val context: Context) {
                 track = if (t.track > 0 && (prefer || s.track <= 0)) t.track else s.track,
                 disc = if (t.disc > 0 && (prefer || s.disc <= 1)) t.disc else s.disc,
                 year = if (t.year > 0 && (prefer || s.year <= 0)) t.year else s.year,
-                durationMs = if (s.durationMs <= 0 && t.durationMs > 0 && OwnFormats.decoded(s.path)) t.durationMs else s.durationMs,
-                mimeType = s.mimeType.ifBlank { OwnFormats.mime(s.path) },
+                durationMs = if (s.durationMs <= 0 && t.durationMs > 0 && com.novcloud.echo.data.OwnFormats.decoded(s.path)) t.durationMs else s.durationMs,
+                mimeType = s.mimeType.ifBlank { com.novcloud.echo.data.OwnFormats.mime(s.path) },
             )
         }
     }
