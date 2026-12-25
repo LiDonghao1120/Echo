@@ -115,6 +115,31 @@ class AsfExtractorTest {
         assertArrayEquals(byteArrayOf(9, 9, 9), info.descramble(byteArrayOf(9, 9, 9)))
     }
 
+    /** Damaged files (any byte changed, or cut short) end in an IOException or skip a packet, never another throwable. */
+    @Test fun damagedFilesOnlyEverFailAsIoErrors() {
+        val f = file()
+        val rnd = java.util.Random(16)
+        repeat(600) { n ->
+            val b = if (n % 10 == 9) f.copyOf(rnd.nextInt(f.size)) else f.copyOf().also { b -> repeat(1 + rnd.nextInt(6)) { b[rnd.nextInt(b.size)] = rnd.nextInt(256).toByte() } }
+            val x = FakeExtraction(b)
+            val e = AsfExtractor()
+            try {
+                if (!e.sniff(x.input(0))) return@repeat
+                e.init(x)
+                x.run(e)
+            } catch (_: java.io.IOException) {
+            }
+        }
+    }
+
+    @Test fun anAbsurdObjectSizeIsDroppedNotAllocated() {
+        val a = AsfAssembler()
+        var emitted = 0
+        a.add(0, 0, Int.MAX_VALUE, 0, ByteArray(10), 0, 10) { _, _ -> emitted++ }
+        a.add(1, 0, 4, 0, ByteArray(4), 0, 4) { _, _ -> emitted++ }
+        assertEquals(1, emitted)
+    }
+
     @Test fun otherFilesAreNotTaken() {
         assertFalse(AsfExtractor().sniff(FakeExtraction("ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000xxxxxxxxxx".toByteArray()).input(0)))
         assertFalse(ApeExtractor().sniff(FakeExtraction(file()).input(0)))

@@ -26,6 +26,7 @@ class AsfExtractor : Extractor {
     private var packet = ByteArray(0)
     private var packetIndex = 0L
     private val assembly = AsfAssembler()
+    private var badPackets = 0
 
     override fun sniff(input: ExtractorInput): Boolean {
         val head = ByteArray(16)
@@ -49,8 +50,14 @@ class AsfExtractor : Extractor {
         }
         if (!input.readFully(packet, 0, i.packetSize, true)) return Extractor.RESULT_END_OF_INPUT
         packetIndex++
-        AsfPackets.parse(packet, i.packetSize) { stream, objectNumber, offset, objectSize, timeMs, data, from, len ->
-            if (stream == i.streamNumber) assembly.add(objectNumber, offset, objectSize, timeMs, data, from, len, ::emit)
+        try {
+            AsfPackets.parse(packet, i.packetSize) { stream, objectNumber, offset, objectSize, timeMs, data, from, len ->
+                if (stream == i.streamNumber) assembly.add(objectNumber, offset, objectSize, timeMs, data, from, len, ::emit)
+            }
+        } catch (e: IndexOutOfBoundsException) {
+            // A damaged packet: drop it and whatever object it was continuing, and play on from the next one.
+            assembly.reset()
+            if (badPackets++ == 0) com.novcloud.echo.diag.DiagLog.w("EchoCodec", "ASF: skipped a damaged data packet at ${at}: ${e.message}")
         }
         return Extractor.RESULT_CONTINUE
     }
@@ -153,6 +160,8 @@ class AsfInfo(
         private val AUDIO_SPREAD = Asf.guid("BFC3CD50-618F-11CF-8BB2-00AA00B4E220")
         private val DATA = Asf.guid("75B22636-668E-11CF-A6D9-00AA0062CE6C")
         private const val MAX_HEADER = 32 shl 20
+        private const val MIN_PACKET = 16L
+        private const val MAX_PACKET = 1L shl 20
 
         fun mimeFor(tag: Int): String? = when (tag) {
             WMAV1 -> MIME_WMAV1
@@ -167,12 +176,19 @@ class AsfInfo(
         const val MIME_WMAPRO = "audio/x-ms-wma-pro"
         const val MIME_WMALOSSLESS = "audio/x-ms-wma-lossless"
 
-        fun read(input: ExtractorInput): AsfInfo {
+        /** The header, or a malformed-container error for anything out of range in a damaged file (never an index crash). */
+        fun read(input: ExtractorInput): AsfInfo = try {
+            parse(input)
+        } catch (e: RuntimeException) {
+            throw ParserException.createForMalformedContainer("ASF: unreadable header", e)
+        }
+
+        private fun parse(input: ExtractorInput): AsfInfo {
             val top = ByteArray(30)
             input.readFully(top, 0, 30)
             if (!Asf.isAsf(top)) throw malformed("no header object")
             val headerSize = le64(top, 16)
-            if (headerSize < 30 || headerSize > MAX_HEADER) throw malformed("header size $headerSize")
+            if (headerSize < 30 || headerSize > MAX_HEADER || input.length != C.LENGTH_UNSET.toLong() && headerSize > input.length) throw malformed("header size $headerSize")
             val h = ByteArray((headerSize - 30).toInt())
             input.readFully(h, 0, h.size)
             val b = Builder()
@@ -211,7 +227,7 @@ class AsfInfo(
                         prerollMs = le64(h, at + 56)
                         val min = le32(h, at + 68)
                         val max = le32(h, at + 72)
-                        if (min != max || min <= 0) throw malformed("variable packet size $min..$max")
+                        if (min != max || min !in MIN_PACKET..MAX_PACKET) throw malformed("packet size $min..$max")
                         packetSize = min.toInt()
                     }
                     id.contentEquals(STREAM_PROPERTIES) -> if (stream == null) streamProperties(h, at, end)
@@ -279,7 +295,7 @@ class AsfInfo(
             fun build(totalPacketsInData: Long, dataStart: Long): AsfInfo {
                 val s = stream ?: throw malformed("no WMA stream")
                 if (packetSize <= 0) throw malformed("no file properties")
-                if (s[2] <= 0 || s[3] <= 0) throw malformed("format ${s[2]} ch ${s[3]} Hz")
+                if (s[2] !in 1..8 || s[3] !in 1..768_000) throw malformed("format ${s[2]} ch ${s[3]} Hz")
                 val packets = if (totalPacketsInData > 0) totalPacketsInData else totalPackets
                 val duration = (playDuration100ns / 10 - prerollMs * 1000).coerceAtLeast(0)
                 return AsfInfo(
@@ -383,6 +399,11 @@ object AsfPackets {
 
 /** Puts media objects back together from their payloads; a piece that does not continue the object in progress drops it. */
 class AsfAssembler {
+    private companion object {
+        /** A WMA media object is a few packets at most; a size claimed past this is a damaged payload header. */
+        const val MAX_OBJECT = 8 shl 20
+    }
+
     private var number = -1
     private var buffer = ByteArray(0)
     private var filled = 0
@@ -394,6 +415,10 @@ class AsfAssembler {
     }
 
     fun add(objectNumber: Int, offset: Int, size: Int, time: Long, data: ByteArray, from: Int, len: Int, emit: (Long, ByteArray) -> Unit) {
+        if (size !in 1..MAX_OBJECT) {
+            reset()
+            return
+        }
         if (offset == 0) {
             number = objectNumber
             if (buffer.size < size) buffer = ByteArray(size)
@@ -403,7 +428,7 @@ class AsfAssembler {
             reset()
             return
         }
-        if (size > buffer.size || filled + len > size) {
+        if (size > buffer.size || len < 0 || filled + len > size) {
             reset()
             return
         }

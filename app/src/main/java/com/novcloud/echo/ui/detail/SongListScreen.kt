@@ -91,8 +91,8 @@ sealed interface ListSource {
 fun SongListScreen(source: ListSource) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
-    val home by container.home.collectAsState()
+    val lib = container.library.library.collectAsState().value
+    val home = container.home.collectAsState().value
     val favorites by container.library.favoriteOrder.collectAsState()
     val events by container.allEvents.collectAsState()
     val state by actions.player.state.collectAsState()

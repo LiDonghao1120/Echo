@@ -394,8 +394,11 @@ class PlaybackService : MediaLibraryService() {
                 eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
                 out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
             ) {
-                super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out)
+                // First, so a device's own WMA MediaCodec (some phones register audio/x-ms-wma) never gets the ASF
+                // extractor's FFmpeg-shaped init data; it claims nothing but the APE/WMA types, so every other format
+                // still goes to MediaCodec.
                 out += com.novcloud.echo.playback.codec.OwnAudioRenderer(eventHandler, eventListener, audioSink)
+                super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out)
             }
         }.forceDisableMediaCodecAsynchronousQueueing()
         val exo = ExoPlayer.Builder(this, renderers)

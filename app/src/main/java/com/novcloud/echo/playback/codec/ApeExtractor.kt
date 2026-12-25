@@ -206,10 +206,25 @@ class ApeHeader(
         private const val FLAG_24_BIT = 8
         private const val FLAG_SEEK_ELEMENTS = 16
         private const val FLAG_CREATE_WAV_HEADER = 32
-        private const val MAX_FRAMES = 1 shl 22
+        /** A 3.99 frame is 6.7 s and an old 9216-block frame 0.2 s; a million frames is days of audio either way. */
+        private const val MAX_FRAMES = 1 shl 20
+        private const val MAX_BLOCKS = 1L shl 22
+        private const val MAX_RATE = 768_000L
+        private const val MAX_HEADER_PART = 1L shl 20
+        /** An uncompressed 3.99 frame (294912 blocks, 2 ch, 24 bit) is 1.7 MB; a frame far past that is a broken table. */
+        private const val MAX_FRAME_BYTES = 16L shl 20
 
-        /** Reads from [input] positioned at "MAC " ([junk] bytes into the file); [length] is the file's size or unset. */
-        fun read(input: ExtractorInput, junk: Long, length: Long): ApeHeader {
+        /**
+         * Reads from [input] positioned at "MAC " ([junk] bytes into the file); [length] is the file's size or unset.
+         * Anything out of range in a damaged file is a malformed-container error, never an index or allocation crash.
+         */
+        fun read(input: ExtractorInput, junk: Long, length: Long): ApeHeader = try {
+            parse(input, junk, length)
+        } catch (e: RuntimeException) {
+            throw ParserException.createForMalformedContainer("APE: unreadable header", e)
+        }
+
+        private fun parse(input: ExtractorInput, junk: Long, length: Long): ApeHeader {
             val r = Le(input)
             if (r.u32() != 0x2043414DL) throw malformed("no MAC tag")
             val version = r.u16()
@@ -236,6 +251,7 @@ class ApeHeader(
                 r.u32(); r.u32()
                 wavTailLength = r.u32()
                 r.skip(16)
+                if (descriptorLength !in 52..MAX_HEADER_PART || headerLength !in 24..MAX_HEADER_PART) throw malformed("descriptor $descriptorLength header $headerLength")
                 if (descriptorLength > 52) r.skip((descriptorLength - 52).toInt())
                 compression = r.u16()
                 flags = r.u16()
@@ -269,11 +285,16 @@ class ApeHeader(
                     version >= 3900 || compression >= 4000 -> 73728L
                     else -> 9216L
                 }
+                if (wavHeaderLength > MAX_HEADER_PART) throw malformed("wav header $wavHeaderLength")
                 if (flags and FLAG_CREATE_WAV_HEADER == 0) r.skip(wavHeaderLength.toInt())
             }
+            if (wavHeaderLength > MAX_HEADER_PART || wavTailLength < 0) throw malformed("wav header $wavHeaderLength")
             if (totalFrames <= 0 || totalFrames > MAX_FRAMES) throw malformed("frames $totalFrames")
-            if (seekTableLength / 4 < totalFrames) throw malformed("seek table $seekTableLength for $totalFrames frames")
-            if (channels !in 1..2 || sampleRate <= 0 || blocksPerFrame <= 0 || bps !in setOf(8, 16, 24)) throw malformed("format $channels ch $sampleRate Hz $bps bit")
+            if (seekTableLength / 4 < totalFrames || seekTableLength > 8L * MAX_FRAMES || length > 0 && seekTableLength > length) {
+                throw malformed("seek table $seekTableLength for $totalFrames frames")
+            }
+            if (channels !in 1..2 || sampleRate !in 1..MAX_RATE || blocksPerFrame !in 1..MAX_BLOCKS || bps !in setOf(8, 16, 24)) throw malformed("format $channels ch $sampleRate Hz $bps bit")
+            if (finalFrameBlocks !in 0..blocksPerFrame) throw malformed("final frame $finalFrameBlocks of $blocksPerFrame blocks")
             val n = totalFrames.toInt()
             var firstFrame = junk + descriptorLength + headerLength + seekTableLength + wavHeaderLength
             if (version < 3810) firstFrame += n
@@ -300,7 +321,7 @@ class ApeHeader(
                     pos[i] -= skip[i]
                     size[i] += skip[i]
                 }
-                if (size[i] <= 0 || size[i] > Int.MAX_VALUE - 3) throw malformed("frame $i size ${size[i]}")
+                if (size[i] <= 0 || size[i] > MAX_FRAME_BYTES) throw malformed("frame $i size ${size[i]}")
                 size[i] = (size[i] + 3) and 3L.inv()
             }
             if (version < 3810) {
@@ -340,6 +361,11 @@ internal object Id3 {
             if (head.sliceArray(6..9).any { it.toInt() and 0x80 != 0 }) return null
             val body = (head[6].toInt() shl 21) or (head[7].toInt() shl 14) or (head[8].toInt() shl 7) or head[9].toInt()
             val total = 10 + body + if (head[5].toInt() and 0x10 != 0) 10 else 0
+            // Peeking buffers what it passes over; a tag claiming more than the file holds is broken, not something to buffer.
+            if (input.length != C.LENGTH_UNSET.toLong() && input.peekPosition + total - 10 > input.length) {
+                input.resetPeekPosition()
+                return null
+            }
             input.advancePeekPosition(total - 10)
             offset += total
         }

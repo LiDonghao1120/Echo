@@ -113,7 +113,7 @@ internal val tabs = listOf(R.string.songs, R.string.albums, R.string.artists, R.
 @Composable
 fun LibraryScreen() {
     val container = (LocalContext.current.applicationContext as EchoApp).container
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
     val toTop = remember { MutableSharedFlow<Int>(extraBufferCapacity = 1) }
@@ -157,7 +157,7 @@ fun sortSongs(songs: List<Song>, sort: String): List<Song> = when (sort) {
 private fun SongsTab(toTop: SharedFlow<Int>) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val sort by container.prefs.songSort.collectAsState(initial = "title")
     val state by actions.player.state.collectAsState()
     val songs = remember(lib, sort) { sortSongs(lib.songs, sort) }
@@ -232,7 +232,7 @@ fun PillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Str
 private fun AlbumsTab(toTop: SharedFlow<Int>) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val sections = remember(lib) { if (lib.albums.size >= RAIL_MIN) sectionStarts(lib.albums.map { sortKey(it.title) }) else emptyMap() }
@@ -268,7 +268,7 @@ private fun AlbumsTab(toTop: SharedFlow<Int>) {
 private fun ArtistsTab(toTop: SharedFlow<Int>) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val sections = remember(lib) { if (lib.artists.size >= RAIL_MIN) sectionStarts(lib.artists.map { nameSortKey(it.name) }) else emptyMap() }
@@ -299,7 +299,7 @@ private fun ArtistsTab(toTop: SharedFlow<Int>) {
 private fun GenresTab(toTop: SharedFlow<Int>) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val probing by container.library.genreProbing.collectAsState()
     val grid = rememberLazyGridState()
     ScrollTopOn(toTop, 3) { grid.scrollToTopFast() }
@@ -338,7 +338,7 @@ fun GenreTile(name: String, art: Any?, onClick: () -> Unit) {
 private fun FoldersTab(toTop: SharedFlow<Int>) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val sections = remember(lib) { if (lib.folders.size >= RAIL_MIN) sectionStarts(lib.folders.map { sortKey(it.name) }) else emptyMap() }
@@ -382,7 +382,7 @@ private fun FoldersTab(toTop: SharedFlow<Int>) {
 private fun PlaylistsTab(toTop: SharedFlow<Int>) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val playlists by container.library.playlists.collectAsState()
     val favorites by container.library.favoriteOrder.collectAsState()
     var creating by remember { mutableStateOf(false) }

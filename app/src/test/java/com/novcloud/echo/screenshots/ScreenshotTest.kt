@@ -398,8 +398,8 @@ abstract class ScreenshotBase {
             }
         }
         settle(2)
-        check()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        check()
     }
 
     /** Every range tab's label fits its fifth of the width on one line, with nothing clipped. */
@@ -410,11 +410,13 @@ abstract class ScreenshotBase {
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val layout = layouts.single()
-            org.junit.Assert.assertFalse("range tab \"$label\" overflows", layout.hasVisualOverflow)
-            org.junit.Assert.assertEquals("range tab \"$label\" wraps", 1, layout.lineCount)
+            // The width the label needs on one line, against its fifth of the row. The layout result this action hands back
+            // is rebuilt at the text's own measured size, and its overflow flag tripped on CI for two-character labels in a
+            // 56 dp slot; the single-line intrinsic width is the measure that says whether the label fits.
+            val need = layout.multiParagraph.intrinsics.maxIntrinsicWidth
             val metrics = ctx.resources.displayMetrics
             val tab = (metrics.widthPixels - 40 * metrics.density) / labels.size
-            org.junit.Assert.assertTrue("range tab \"$label\" wider than its slot", layout.size.width <= tab)
+            org.junit.Assert.assertTrue("range tab \"$label\" needs $need px of its $tab px slot", need <= tab)
         }
     }
 

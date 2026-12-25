@@ -97,10 +97,10 @@ import kotlin.math.roundToInt
 fun ArtistScreen(name: String) {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val lib by container.library.library.collectAsState()
+    val lib = container.library.library.collectAsState().value
     val custom by container.library.artistImages.collectAsState()
     val logos by container.library.artistLogos.collectAsState()
-    val home by container.home.collectAsState()
+    val home = container.home.collectAsState().value
     val events by container.allEvents.collectAsState()
     val state by actions.player.state.collectAsState()
     LightSystemIcons()

@@ -109,6 +109,25 @@ class UpgradeCrashTest {
     }
 
     @Test fun home() { seedV0100(); show("home") }
+    /**
+     * The v0.14.0 tag run crashed here in Home's list ("Index 1, size 1" while measuring for the shared transition): the
+     * list's items changed between two reads within one measure pass. The library going from loading to empty to full
+     * and back, written from another thread while frames run, must only ever change the list by recomposing Home.
+     */
+    @Test fun homeSurvivesTheLibraryChangingDuringLayout() {
+        val repo = seedV0100()
+        val c = Samples.app(ctx)
+        val full = repo.library.value
+        show("home")
+        val states = listOf(Library(), Library(loaded = true), full)
+        val writer = Thread { repeat(150) { i -> c.library.publish(states[i % states.size]); Thread.sleep(2) } }
+        writer.start()
+        while (writer.isAlive) { compose.mainClock.advanceTimeBy(16); compose.waitForIdle() }
+        writer.join()
+        c.library.publish(full)
+        repeat(3) { compose.mainClock.advanceTimeBy(1_500); compose.waitForIdle() }
+    }
+
     @Test fun stats() { seedV0100(); show("stats") }
     @Test fun artist() { seedV0100(); show("artist/${Uri.encode(V0100Library.BASE)}") }
     @Test fun album() { seedV0100(); show("album/10") }

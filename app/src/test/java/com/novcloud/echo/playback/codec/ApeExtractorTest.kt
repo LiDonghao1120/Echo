@@ -5,6 +5,7 @@ import com.novcloud.echo.data.OwnFormats
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,6 +105,37 @@ class ApeExtractorTest {
         val e = ApeExtractor().apply { init(x) }
         x.run(e)
         assertEquals(3, x.samples.size)
+    }
+
+    @Test fun aBrokenFrameTableIsAMalformedFileNotACrash() {
+        val f = file()
+        // Second seek-table entry (after the 52-byte descriptor and 24-byte header) points 2 GB into a 4 KB file.
+        val bad = f.copyOf().also { b -> LeWriter().u32(0x7FFF_FF00L).toByteArray().copyInto(b, 52 + 24 + 4) }
+        val x = FakeExtraction(bad)
+        val e = ApeExtractor().apply { init(x) }
+        assertThrows(androidx.media3.common.ParserException::class.java) { x.run(e) }
+    }
+
+    @Test fun anId3TagClaimingMoreThanTheFileIsNotBuffered() {
+        val huge = LeWriter().ascii("ID3").u8(4).u8(0).u8(0).u8(0x7F).u8(0x7F).u8(0x7F).u8(0x7F).zeros(64).toByteArray()
+        assertFalse(ApeExtractor().sniff(FakeExtraction(huge).input(0)))
+    }
+
+    /** Damaged files (any byte of the header or frames changed, or cut short) end in an IOException, never another throwable. */
+    @Test fun damagedFilesOnlyEverFailAsIoErrors() {
+        val f = file()
+        val rnd = java.util.Random(16)
+        repeat(400) { n ->
+            val b = if (n % 10 == 9) f.copyOf(rnd.nextInt(f.size)) else f.copyOf().also { b -> repeat(1 + rnd.nextInt(4)) { b[rnd.nextInt(minOf(b.size, 160))] = rnd.nextInt(256).toByte() } }
+            val x = FakeExtraction(b)
+            val e = ApeExtractor()
+            try {
+                if (!e.sniff(x.input(0))) return@repeat
+                e.init(x)
+                x.run(e)
+            } catch (_: java.io.IOException) {
+            }
+        }
     }
 
     @Test fun otherFilesAreNotTaken() {

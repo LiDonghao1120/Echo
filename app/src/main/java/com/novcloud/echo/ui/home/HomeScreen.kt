@@ -105,8 +105,12 @@ import java.time.LocalTime
 fun HomeScreen() {
     val container = (LocalContext.current.applicationContext as EchoApp).container
     val actions = LocalActions.current
-    val home by container.home.collectAsState()
-    val lib by container.library.library.collectAsState()
+    // Plain values, not delegated State reads: the list's item set must change only when this screen recomposes. Read
+    // inside the LazyColumn builder, a State makes the list's item provider re-derive whenever it is written, so a write
+    // landing between two reads of it in one measure pass (the item count, then an item's key) measured an index the
+    // newer provider no longer had: IndexOutOfBoundsException "Index 1, size 1" from the loading row to an empty home.
+    val home = container.home.collectAsState().value
+    val lib = container.library.library.collectAsState().value
     val scanning by container.library.scanning.collectAsState()
     val p = palette
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
