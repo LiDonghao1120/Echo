@@ -54,8 +54,8 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 - Posters and wordmarks also appear on Home, in the artist grid, in search and in your listening report.
 
 ### Listening report
-- Pick **7 days, 30 days, a year or all time**. See total listening time and how it compares with the previous period, plus plays, songs, artists and a 28-day activity strip.
-- Eight chapters: your daily rhythm on a 24-hour dial, the trend over time, your week, top artists, songs on repeat, the album shelf, a genre spectrum, and habits such as streaks and completion rate.
+- Pick **Today, this week, this month, this year or all time**; the page opens on Today. See total listening time and how it compares with the same point in the previous period (yesterday at this time, last week so far…), plus plays, songs, artists and an activity strip.
+- Chapters: the period as columns (today by hour, the week and month by day, the year by month), your daily rhythm on a 24-hour dial, your week, top artists, songs on repeat, the album shelf, a genre spectrum, and habits such as streaks and completion rate. Today skips the dial, since its columns already show the hours.
 - A play counts after 10 seconds. Reaching 85% or moving on to the next track naturally counts as a full listen.
 
 ### Now Playing
@@ -88,6 +88,7 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 - An **A–Z index** on the song and artist lists, sorted by pinyin with Latin names alongside. Drag along it to jump between letters.
 - Tracks with several artists (`/`, `、`, `;`, `&`, `feat.`) show up under each of them.
 - If Android doesn't report genres, Echo reads them from the file tags.
+- **Plays APE and WMA** (Monkey's Audio 3.80–3.99; WMA 1, 2, Pro and Lossless), which Android itself can't decode, with seeking, ReplayGain, effects and crossfade like any other file. Echo reads them with its own extractors and a small FFmpeg build that has only these decoders (arm64 phones).
 - Reads tags Android leaves out: **APEv2** (Monkey's Audio, and MP3 files tagged that way) and **WMA/ASF** metadata, including cover art.
 - Opens straight to your library: the last scan is kept on the device and changes are picked up in the background.
 - **New and edited songs show up on their own**, no rescan needed: Android's media index is watched while the app is open, and added folders are checked when you come back to Echo (a quick look each time, a full pass every few hours). Tags or lyrics you fix in another app are picked up too. Nothing runs while Echo is in the background.
@@ -104,7 +105,7 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 - **Bass boost** on phones that support it.
 - **ReplayGain**: even out loudness by track or by album from `REPLAYGAIN_*` tags (ID3, Vorbis comments, MP4, Opus R128), with a preamp and clipping prevention. Gapless albums stay gapless.
 - **Fades**: a short fade in and out on play, pause and skip, which you can turn off.
-- **Crossfade**: off by default. Turn it on and each song fades out as the next fades in, over 1–12 seconds (5 by default), with equal-power curves so the loudness holds steady. Consecutive tracks of one album still play gapless unless you say otherwise, and pressing next during a fade just finishes it.
+- **Crossfade**: off by default. Turn it on and each song fades out as the next fades in, over 1–12 seconds (5 by default), with equal-power curves so the loudness holds steady. When both songs are loud where they overlap, both are turned down a little for those seconds so the mix doesn't clip. Consecutive tracks of one album still play gapless unless you say otherwise, and pressing next during a fade just finishes it.
 - Settings → Audio effects, or from the menu in Now Playing.
 
 ### Home screen widget
@@ -114,13 +115,14 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 ### Playback
 - Media3 ExoPlayer in a background service, with controls in the notification, on the lock screen and on Bluetooth or wired headsets.
 - Pauses when headphones are unplugged and respects audio focus.
+- **Android Auto and cars with Android built in**: browse Home (Daily Mix, recently played, liked songs), albums, artists and playlists on the car's screen, search by voice or keyboard, and pick a song to play its whole list from there. Album art is shared only with the car's media app.
 - Your queue and position are restored after a restart.
 - If a track stalls or fails to decode, Echo restarts it where it stopped, and skips it if it keeps failing.
 - Dark, light or follow the system.
 
 ### English and Simplified Chinese
 - The whole interface is written for both languages, from the listening report to the widget and the notification, with proper plurals and dates (“1 song”, “Tuesday, October 27”).
-- Echo follows your phone's language. To choose, go to Settings → Language: Follow system, 简体中文 or English. On Android 13 and later you can also set it in the system's per-app language settings.
+- Echo follows your phone's language; on a phone set to any other language it shows Simplified Chinese. To choose, go to Settings → Language: Follow system, 简体中文 or English. On Android 13 and later you can also set it in the system's per-app language settings.
 - Switching applies right away and doesn't stop the music.
 
 ## Screenshots
@@ -142,7 +144,7 @@ Echo (回响, "echo") is for people who keep their music as files. It plays what
 
 Get the latest APK from **[Releases](https://github.com/LiDonghao1120/Echo/releases/latest)**.
 
-- Requires Android 8.0 (API 26) or later.
+- Requires Android 8.0 (API 26) or later on a 64-bit (arm64) phone.
 - Every release is signed with the same key, so you can install over an older version and keep your history, playlists and artist art.
 - The interface is in English and Simplified Chinese.
 
@@ -164,7 +166,7 @@ You need JDK 17+ and the Android SDK (compileSdk 36, minSdk 26). Without a relea
 
 Kotlin · Jetpack Compose · Material 3 · Media3 (ExoPlayer, MediaSession) · Room · DataStore · Coil · AndroidX Palette · Robolectric + Roborazzi screenshot tests
 
-Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [Space Grotesk](https://github.com/floriankarsten/space-grotesk), under the SIL Open Font License. Pinyin readings come from [pinyin-data](https://github.com/mozillazg/pinyin-data) (MIT), packed by `tools/gen_pinyin.py`. See [licenses/](licenses).
+Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [Space Grotesk](https://github.com/floriankarsten/space-grotesk), under the SIL Open Font License. Pinyin readings come from [pinyin-data](https://github.com/mozillazg/pinyin-data) (MIT), packed by `tools/gen_pinyin.py`. APE and WMA are decoded by [FFmpeg](https://ffmpeg.org) 7.1.1 under the LGPL 2.1+, built by `ffmpeg/build.sh` with only those decoders (see [ffmpeg/LICENSE-NOTICE.md](ffmpeg/LICENSE-NOTICE.md)); building it needs the Android NDK, and a build without it simply can't play those two formats. See [licenses/](licenses).
 
 ---
 
