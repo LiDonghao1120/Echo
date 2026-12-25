@@ -55,6 +55,18 @@ jobs:
             echo "::warning::No release keystore secrets; building with debug signing"
           fi
 
+      # APE/WMA decoders (ffmpeg/build.sh, LGPL FFmpeg + JNI, arm64-v8a); rebuilt only when the script or the bridge changes.
+      - name: Cache FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg/out
+          key: ffmpeg-${{ hashFiles('ffmpeg/build.sh', 'ffmpeg/echo_ffmpeg_jni.c') }}
+
+      - name: Build FFmpeg decoders
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash ffmpeg/build.sh
+
       - name: Build release APK
         run: |
           chmod +x gradlew
@@ -133,6 +145,30 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      # Robolectric fetches android-all at test time; a network hiccup there used to fail the whole 27-minute job.
+      # Keep the jar between runs, and fetch it up front with retries when the cache is cold.
+      - name: Robolectric version
+        id: robo
+        run: echo "version=$(grep '^robolectric = ' gradle/libs.versions.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Robolectric android-all
+        id: robo-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ steps.robo.outputs.version }}-sdk34
+
+      - name: Fetch Robolectric android-all
+        if: steps.robo-cache.outputs.cache-hit != 'true'
+        run: |
+          V=14-robolectric-10818077-i7
+          D=~/.m2/repository/org/robolectric/android-all-instrumented/$V
+          mkdir -p "$D"
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$D/android-all-instrumented-$V.jar" \
+            "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/android-all-instrumented-$V.jar"
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$D/android-all-instrumented-$V.pom" \
+            "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/android-all-instrumented-$V.pom"
 
       - name: Unit tests + Roborazzi screenshots
         run: |

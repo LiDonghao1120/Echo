@@ -12,11 +12,29 @@ val appId = "com.novcloud.echo"
 
 val refName: String? = System.getenv("GITHUB_REF_NAME")
 val tagVersion: String? = refName?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" && it.startsWith("v") }?.removePrefix("v")
-val appVersionName: String = tagVersion ?: "0.15.0"
+val appVersionName: String = tagVersion ?: "0.16.0"
 val appVersionCode: Int = run {
     val parts = appVersionName.substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
     val (ma, mi, pa) = Triple(parts.getOrElse(0) { 0 }, parts.getOrElse(1) { 1 }, parts.getOrElse(2) { 0 })
     ma * 10000 + mi * 100 + pa
+}
+
+/** libechoffmpeg.so from ffmpeg/build.sh (needs the NDK's linux-x86_64 toolchain; CI builds and caches it). */
+val ffmpegLibs = rootProject.file("ffmpeg/out/jniLibs")
+
+val checkFfmpeg by tasks.registering {
+    val so = File(ffmpegLibs, "arm64-v8a/libechoffmpeg.so")
+    val ci = System.getenv("CI") == "true"
+    doLast {
+        if (!so.isFile) {
+            if (ci) throw GradleException("Missing ${so.path}: run ffmpeg/build.sh before assembling")
+            logger.warn("w: ${so.path} not built; this APK cannot play APE or WMA (run ffmpeg/build.sh)")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(checkFfmpeg)
 }
 
 android {
@@ -30,6 +48,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     val storeFilePath = providers.gradleProperty("ECHO_STORE_FILE").orNull
@@ -76,6 +95,7 @@ android {
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
+    sourceSets["main"].jniLibs.srcDir(ffmpegLibs)
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -139,6 +159,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.common)
+    implementation(libs.media3.decoder)
+    implementation(libs.media3.extractor)
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.coil.compose)
     implementation(libs.androidx.palette)

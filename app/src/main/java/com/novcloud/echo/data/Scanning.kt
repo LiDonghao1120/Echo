@@ -143,7 +143,7 @@ class TreeScanner(private val context: Context) {
                 t = read(d)
                 tags[key] = t
                 dirty = true
-            } else if (!t.ownChecked && wantsOwnTags(d.name)) {
+            } else if (!t.ownChecked && wantsOwnTags(d.name) || t.duration <= 0 && OwnFormats.decoded(d.name)) {
                 t = withOwnTags(d, t)
                 tags[key] = t
                 dirty = true
@@ -260,7 +260,10 @@ class TreeScanner(private val context: Context) {
         }
     }
 
-    /** MMR reads no tags from APE/WMA and ignores APEv2 on MP3; the file's own tags fill in (duration stays MMR's: 0 means undecodable). */
+    /**
+     * MMR reads no tags from APE/WMA and ignores APEv2 on MP3; the file's own tags fill in. Duration stays MMR's (0 means
+     * undecodable) except for the formats Echo decodes itself, where the file's own header gives it.
+     */
     private fun wantsOwnTags(name: String) = name.substringAfterLast('.', "").lowercase().let { it in com.novcloud.echo.data.tags.ExtraTags.OWN_FORMATS || it == "mp3" }
 
     private fun withOwnTags(d: Doc, t: Tags): Tags {
@@ -271,10 +274,11 @@ class TreeScanner(private val context: Context) {
         fun pick(cur: String, new: String) = if (new.isNotBlank() && (own || cur.isBlank())) new else cur
         return Tags(
             t.modified, t.size, pick(t.title, x.title), pick(t.artist, x.artist), pick(t.album, x.album), pick(t.albumArtist, x.albumArtist),
-            pick(t.genre, MediaScanner.cleanGenre(x.genre)), t.duration,
+            pick(t.genre, MediaScanner.cleanGenre(x.genre)),
+            if (t.duration <= 0 && OwnFormats.decoded(d.name)) x.durationMs else t.duration,
             if (x.track > 0 && (own || t.track <= 0)) x.track else t.track,
             if (x.disc > 0 && (own || t.disc <= 1)) x.disc else t.disc,
-            if (x.year > 0 && (own || t.year <= 0)) x.year else t.year, t.mime, ownChecked = true,
+            if (x.year > 0 && (own || t.year <= 0)) x.year else t.year, t.mime.ifBlank { OwnFormats.mime(d.name) }, ownChecked = true,
         )
     }
 

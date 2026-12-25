@@ -362,7 +362,7 @@ internal fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifie
 private fun LicensesDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val text = remember {
-        listOf("Anton" to "licenses/Anton-OFL.txt", "Space Grotesk" to "licenses/SpaceGrotesk-OFL.txt", "pinyin-data" to "licenses/pinyin-data-MIT.txt").joinToString("\n\n") { (n, f) ->
+        listOf("Anton" to "licenses/Anton-OFL.txt", "Space Grotesk" to "licenses/SpaceGrotesk-OFL.txt", "pinyin-data" to "licenses/pinyin-data-MIT.txt", "FFmpeg" to "licenses/FFmpeg-LGPL.txt").joinToString("\n\n") { (n, f) ->
             "$n\n" + runCatching { context.assets.open(f).bufferedReader().use { it.readText() } }.getOrDefault("")
         }
     }

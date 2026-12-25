@@ -43,14 +43,16 @@ class MediaScanner(private val context: Context) {
         for (r in rows) {
             if (!rules.accepts(r.song.folder, r.isMusic)) continue
             var s = r.song
-            if (s.durationMs <= 0) {
+            val own = OwnFormats.decoded(s.path)
+            if (own) s = extra.complete(s)
+            if (s.durationMs <= 0 && !own) {
                 val key = "${s.path}|${s.size}|${s.modified}"
                 seen += key
                 val d = probed[key] ?: if (probes++ < 400) TagProbe.duration(context, s.uri).also { probed[key] = it } else 0
                 if (d > 0) s = s.copy(durationMs = d)
             }
             if (s.durationMs < minDurationMs || s.durationMs <= 0) continue
-            out += ownText.fix(extra.complete(s))
+            out += ownText.fix(if (own) s else extra.complete(s))
         }
         extra.save()
         ownText.save()
