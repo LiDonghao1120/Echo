@@ -180,15 +180,25 @@ fun StatsReport(
             val n = ++chapter
             item(key = "rhythm") {
                 Chapter(n, stringResource(R.string.stats_rhythm)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        HourDial(s.hourly, Vermilion, Cobalt, p.rule, MaterialTheme.colorScheme.onSurface, Modifier.size(168.dp))
-                        Spacer(Modifier.width(18.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.stats_peak_hour), style = MaterialTheme.typography.labelMedium, color = p.muted)
-                            Text(formatDate(java.time.LocalTime.of(s.peakHour, 0), R.string.time_peak_hour), style = EchoType.poster(48.sp), maxLines = 1)
-                            Spacer(Modifier.height(10.dp))
-                            Text(periodName(s.peakHour), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black))
-                            Text(stringArrayResource(R.array.stats_peak_weekday)[s.peakWeekday], style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                    // On a 320dp screen a full-size dial left the peak hour about 90dp, and "12:00" was cut to "12:0": the
+                    // dial takes at most half the row and the hour shrinks to fit what is left.
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val dial = minOf(168.dp, maxWidth * 0.5f)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HourDial(s.hourly, Vermilion, Cobalt, p.rule, MaterialTheme.colorScheme.onSurface, Modifier.size(dial))
+                            Spacer(Modifier.width(18.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.stats_peak_hour), style = MaterialTheme.typography.labelMedium, color = p.muted)
+                                val ink = androidx.compose.material3.LocalContentColor.current
+                                androidx.compose.foundation.text.BasicText(
+                                    formatDate(java.time.LocalTime.of(s.peakHour, 0), R.string.time_peak_hour),
+                                    style = EchoType.poster(48.sp), maxLines = 1, softWrap = false, color = { ink },
+                                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 48.sp, stepSize = 1.sp),
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(periodName(s.peakHour), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black))
+                                Text(stringArrayResource(R.array.stats_peak_weekday)[s.peakWeekday], style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                            }
                         }
                     }
                 }
