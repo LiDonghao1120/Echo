@@ -355,7 +355,12 @@ abstract class ScreenshotBase {
      * The stats page on a calendar range (v0.14.1) with a fixed fictional history: most days from 1 October to Thursday 12 November 2026,
      * 19:40 in Shanghai, so the week has days still to come and October gives the month something to compare with.
      */
-    protected fun periodStats(name: String, range: com.novcloud.echo.domain.StatsRange, dark: Boolean = true) {
+    protected fun periodStats(
+        name: String, range: com.novcloud.echo.domain.StatsRange, dark: Boolean = true, tall: Int? = null, width: Int? = null,
+        check: () -> Unit = {},
+    ) {
+        if (width != null) RuntimeEnvironment.setQualifiers("+w${width}dp")
+        if (tall != null) RuntimeEnvironment.setQualifiers("+h${tall}dp")
         compose.mainClock.autoAdvance = false
         Samples.seed(ctx, withArt = true)
         val c = Samples.app(ctx)
@@ -393,7 +398,24 @@ abstract class ScreenshotBase {
             }
         }
         settle(2)
+        check()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    /** Every range tab's label fits its fifth of the width on one line, with nothing clipped. */
+    protected fun assertRangeTabsFit() {
+        val labels = listOf(R.string.stats_range_today, R.string.stats_range_week, R.string.stats_range_month, R.string.stats_range_year, R.string.stats_range_all)
+        labels.map(ctx::getString).forEach { label ->
+            val node = compose.onAllNodesWithText(label).onFirst().fetchSemanticsNode()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.single()
+            org.junit.Assert.assertFalse("range tab \"$label\" overflows", layout.hasVisualOverflow)
+            org.junit.Assert.assertEquals("range tab \"$label\" wraps", 1, layout.lineCount)
+            val metrics = ctx.resources.displayMetrics
+            val tab = (metrics.widthPixels - 40 * metrics.density) / labels.size
+            org.junit.Assert.assertTrue("range tab \"$label\" wider than its slot", layout.size.width <= tab)
+        }
     }
 
     protected fun primeEffects() {
@@ -466,8 +488,10 @@ class ScreenshotTest : ScreenshotBase() {
     @Test fun stats_today_dark() = todayStats("stats_today_dark", tall = 2900)
     @Test fun stats_today_light() = todayStats("stats_today_light", dark = false)
     @Test fun stats_today_empty_dark() = todayStats("stats_today_empty_dark", empty = true)
-    @Test fun stats_week_dark() = periodStats("stats_week_dark", com.novcloud.echo.domain.StatsRange.Week)
-    @Test fun stats_month_dark() = periodStats("stats_month_dark", com.novcloud.echo.domain.StatsRange.Month)
+    @Test fun stats_week_dark() = periodStats("stats_week_dark", com.novcloud.echo.domain.StatsRange.Week, tall = 1500)
+    @Test fun stats_month_dark() = periodStats("stats_month_dark", com.novcloud.echo.domain.StatsRange.Month, tall = 1500)
+    @Test fun stats_year_light() = periodStats("stats_year_light", com.novcloud.echo.domain.StatsRange.Year, dark = false, tall = 1500)
+    @Test fun stats_narrow_dark() = periodStats("stats_narrow_dark", com.novcloud.echo.domain.StatsRange.Week, width = 320, check = ::assertRangeTabsFit)
 
     @Test fun nowplaying_dark() = app("nowplaying_dark", expanded = true)
 
@@ -557,7 +581,7 @@ class ScreenshotTest : ScreenshotBase() {
 
     @Test fun effects_light() {
         primeEffects()
-        app("effects_light", dark = false, route = "settings/effects", tall = 1400)
+        app("effects_light", dark = false, route = "settings/effects", tall = 1900)
     }
 
     @Test fun effects_drag_dark() {

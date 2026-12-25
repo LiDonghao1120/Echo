@@ -65,7 +65,8 @@ class EnglishScreenshotTest : ScreenshotBase() {
     @Test fun stats_tall_en() = app("stats_tall_en", route = "stats", tall = 3900)
     @Test fun stats_light_tall_en() = app("stats_light_tall_en", dark = false, route = "stats", tall = 3900)
     @Test fun stats_today_en() = todayStats("stats_today_en")
-    @Test fun stats_week_en() = periodStats("stats_week_en", com.novcloud.echo.domain.StatsRange.Week)
+    @Test fun stats_week_en() = periodStats("stats_week_en", com.novcloud.echo.domain.StatsRange.Week, tall = 1500)
+    @Test fun stats_narrow_en() = periodStats("stats_narrow_en", com.novcloud.echo.domain.StatsRange.Month, width = 320, check = ::assertRangeTabsFit)
 
     @Test fun settings_en() = app("settings_en", route = "settings")
     @Test fun settings_tall_en() = app("settings_tall_en", route = "settings", tall = 2200)
@@ -73,7 +74,7 @@ class EnglishScreenshotTest : ScreenshotBase() {
 
     @Test fun effects_en() {
         primeEffects()
-        app("effects_en", route = "settings/effects", tall = 1400)
+        app("effects_en", route = "settings/effects", tall = 1900)
     }
 
     @Test fun art_library_en() = app("art_library_en", route = "settings/art-library", artLibrary = true)

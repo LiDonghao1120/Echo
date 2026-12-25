@@ -175,7 +175,8 @@ fun StatsReport(
         }
         item(key = "poster") { Box(Modifier.reveal(2)) { ReportPoster(s, s.date) } }
         var chapter = 0
-        if (!s.empty) {
+        // Today's columns are already its 24 hours, so the dial would only repeat them.
+        if (!s.empty && !today) {
             val n = ++chapter
             item(key = "rhythm") {
                 Chapter(n, stringResource(R.string.stats_rhythm)) {
@@ -187,7 +188,7 @@ fun StatsReport(
                             Text(formatDate(java.time.LocalTime.of(s.peakHour, 0), R.string.time_peak_hour), style = EchoType.poster(48.sp), maxLines = 1)
                             Spacer(Modifier.height(10.dp))
                             Text(periodName(s.peakHour), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black))
-                            if (!today) Text(stringArrayResource(R.array.stats_peak_weekday)[s.peakWeekday], style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                            Text(stringArrayResource(R.array.stats_peak_weekday)[s.peakWeekday], style = MaterialTheme.typography.bodyMedium, color = p.muted)
                         }
                     }
                 }

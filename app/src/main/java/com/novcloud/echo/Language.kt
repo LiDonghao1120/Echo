@@ -14,6 +14,8 @@ enum class AppLanguage(val tag: String) { System(""), Chinese("zh-CN"), English(
 /**
  * Per-app language. Android 13+ keeps the choice in the system (LocaleManager, also editable from system settings via
  * locales_config); older versions keep it here and apply it to the app's resources and to each activity.
+ * Following the system resolves to Chinese when the system's first language is neither Chinese nor English, so a
+ * Japanese phone with English second still shows Chinese rather than whichever app language Android would pick next.
  */
 object Languages {
     private const val PREFS = "language"
@@ -34,26 +36,44 @@ object Languages {
         }
     }
 
-    /** Below Android 13: the override an activity applies in attachBaseContext; null to follow the system. */
+    /** The override an activity applies in attachBaseContext; null to follow the system as is. */
     fun override(context: Context): Configuration? {
-        if (Build.VERSION.SDK_INT >= 33) return null
-        val locale = locale(current(context)) ?: return null
+        val locale = overrideLocale(context) ?: return null
         return Configuration().apply {
             fontScale = 0f
             setLocales(LocaleList(locale))
         }
     }
 
-    /** Below Android 13: points the shared app resources (services, widget, receivers) and the default locale at the choice. */
+    /** Points the shared app resources (services, widget, receivers) and the default locale at the effective language. */
     @Suppress("DEPRECATION")
     fun applyLegacy(context: Context) {
-        if (Build.VERSION.SDK_INT >= 33) return
-        val locale = locale(current(context)) ?: Resources.getSystem().configuration.locales[0]
+        val override = overrideLocale(context)
+        if (Build.VERSION.SDK_INT >= 33 && override == null) return
+        val locale = override ?: systemPrimary()
         Locale.setDefault(locale)
         val res = context.resources
         if (res.configuration.locales[0] == locale) return
         val config = Configuration(res.configuration).apply { setLocales(LocaleList(locale)) }
         res.updateConfiguration(config, res.displayMetrics)
+    }
+
+    /** The language to impose on top of what Android resolves, or null when Android already resolves it. */
+    private fun overrideLocale(context: Context): Locale? {
+        val choice = current(context)
+        if (Build.VERSION.SDK_INT >= 33 && choice != AppLanguage.System) return null
+        return effective(choice, systemPrimary().language)?.let(Locale::forLanguageTag)
+    }
+
+    private fun systemPrimary(): Locale = Resources.getSystem().configuration.locales[0]
+
+    /** The language tag the app shows for [choice] on a system whose first language is [systemLanguage]; null = the system's own. */
+    fun effective(choice: AppLanguage, systemLanguage: String): String? = when (choice) {
+        AppLanguage.Chinese, AppLanguage.English -> choice.tag
+        AppLanguage.System -> when (systemLanguage.lowercase()) {
+            "zh", "en" -> null
+            else -> AppLanguage.Chinese.tag
+        }
     }
 
     private fun storedTag(context: Context): String =
@@ -71,6 +91,4 @@ object Languages {
             else -> AppLanguage.System
         }
     }
-
-    private fun locale(language: AppLanguage): Locale? = language.tag.takeIf { it.isNotEmpty() }?.let(Locale::forLanguageTag)
 }

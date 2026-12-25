@@ -228,13 +228,6 @@ fun SwapImage(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     val motion = com.novcloud.echo.ui.theme.LocalMotion.current
-    if (slot != null) {
-        androidx.compose.runtime.DisposableEffect(Unit) {
-            com.novcloud.echo.diag.DiagLog.i("EchoArt", "$slot enter model=${model.artTag()} held=${held?.model.artTag()}")
-            onDispose { com.novcloud.echo.diag.DiagLog.i("EchoArt", "$slot leave") }
-        }
-        androidx.compose.runtime.LaunchedEffect(model) { SwapMemory.since[slot] = android.os.SystemClock.uptimeMillis() }
-    }
     if (model == null) return
     Box(modifier.then(if (slot != null) Modifier.onSizeChanged { SwapMemory.size[slot] = it } else Modifier)) {
         val base = held
@@ -252,7 +245,6 @@ fun SwapImage(
                 modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = fade.value },
                 onSuccess = { ok ->
                     val m = model
-                    if (slot != null) com.novcloud.echo.diag.DiagLog.i("EchoArt", "$slot loaded ${m.artTag()} from ${ok.result.dataSource} in ${android.os.SystemClock.uptimeMillis() - (SwapMemory.since[slot] ?: 0)}ms held=${held?.model.artTag()}")
                     val bmp = (ok.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.asImageBitmap()
                     scope.launch {
                         if (fade.value < 1f) fade.animateTo(1f, androidx.compose.animation.core.tween(SWAP_FADE_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -269,7 +261,6 @@ fun SwapImage(
                 },
                 onError = { err ->
                     val m = model
-                    if (slot != null) com.novcloud.echo.diag.DiagLog.w("EchoArt", "$slot cover failed (try ${retries[m] ?: 0}): ${err.result.throwable.javaClass.simpleName} ${err.result.throwable.message}")
                     scope.launch {
                         if ((retries[m] ?: 0) < SWAP_RETRIES) {
                             kotlinx.coroutines.delay(SWAP_RETRY_MS)
@@ -289,18 +280,11 @@ fun SwapImage(
     }
 }
 
-private fun Any?.artTag(): String = when (this) {
-    null -> "-"
-    is com.novcloud.echo.data.ArtRef -> if (albumId >= 0) "a$albumId" else "s$songId"
-    else -> javaClass.simpleName
-}
-
 class HeldImage(val model: Any, val bitmap: androidx.compose.ui.graphics.ImageBitmap)
 
 /** The picture each [SwapImage] slot last settled on and how big it is drawn, kept outside composition so a re-created slot starts from the picture already on screen. */
 object SwapMemory {
     val held = HashMap<String, HeldImage>()
-    val since = HashMap<String, Long>()
     val size = HashMap<String, androidx.compose.ui.unit.IntSize>()
 }
 

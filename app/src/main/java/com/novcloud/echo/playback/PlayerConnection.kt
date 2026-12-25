@@ -158,9 +158,6 @@ class PlayerConnection(
             }
         }
         val song = c.currentMediaItem?.let { songFor(it, lib) } ?: _state.value.song.takeIf { !timeline.isEmpty }
-        if (song?.id != _state.value.song?.id) {
-            com.novcloud.echo.diag.DiagLog.i("EchoArt", "song ${_state.value.song?.id} -> ${song?.id} index ${c.currentMediaItemIndex} playing ${c.isPlaying}")
-        }
         _state.value = PlayerState(
             song = song,
             isPlaying = c.playingOrBuffering(),

@@ -174,4 +174,22 @@ class TodayStatsTest {
         assertEquals(0L, week.previousMs)
         assertEquals(24, week.hourly.size)
     }
+
+    @Test
+    fun todaysDaysWithMusicCountTheTwentyEightDayStripItSitsUnder() {
+        val now = at(shanghai, 2026, 11, 8, 10)
+        val events = listOf(
+            play(1, at(shanghai, 2026, 10, 1, 20), 3 * min),
+            play(1, at(shanghai, 2026, 10, 11, 23, 58), 4 * min),
+            play(2, at(shanghai, 2026, 10, 20, 8), 2 * min),
+            play(3, at(shanghai, 2026, 11, 7, 21), 2 * min),
+        )
+        val t = today(events, now, shanghai)
+        assertEquals(28, t.strip.size)
+        assertEquals(0L, t.strip.last())
+        assertEquals(3, t.stripDays)
+        assertEquals(t.strip.count { it > 0 }, t.stripDays)
+        assertEquals(2 * min, t.strip[0])
+        assertEquals(0, t.activeDays)
+    }
 }
